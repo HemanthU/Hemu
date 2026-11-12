@@ -1670,11 +1670,11 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 HemuSettingsSocialPill(
-                    label = "Instagram @thenameizhemu",
-                    url = "https://www.instagram.com/thenameizhemu/"
+                    label = "Instagram @jahnvi_rk",
+                    url = "https://www.instagram.com/jahnvi_rk?vrfl=MWthMnVjOWc4OGt4Nw=="
                 )
                 Text(
-                    text = "Hemu $version",
+                    text = "Specially yours. ♡",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
                     textAlign = TextAlign.Center,

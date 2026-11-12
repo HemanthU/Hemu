@@ -505,11 +505,11 @@ private fun HomeTitle(title: String, modifier: Modifier = Modifier) {
         in 12..16 -> "Good afternoon"
         else -> "Good evening"
     }
-    val subtitle = if (title.isNotBlank() && title != "Listen Now") title else "$greeting, Hemu"
+    val subtitle = if (title.isNotBlank() && title != "Listen Now") title else "$greeting, JK"
 
     Column(modifier = modifier.padding(horizontal = PAGE_GUTTER, vertical = 2.dp).offset(y = (-6).dp)) {
         Text(
-            text = "Hemu",
+            text = "JK",
             style = MaterialTheme.typography.displayMedium,
             fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
             color = MaterialTheme.colorScheme.onBackground,
