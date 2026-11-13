@@ -88,17 +88,24 @@ private fun desktopMain() = application {
         snapshotFlow { state.placement }.collect(DesktopWindowMode::adopt)
     }
     val maximized by DesktopWindowMode.maximized.collectAsState()
+    val alwaysOnTop by DesktopAlwaysOnTop.enabled.collectAsState()
     LaunchedEffect(maximized) {
         if (DesktopPlatform.isMac) {
             DesktopMacFrame.updateCornerRadius(maximized)
         }
     }
     Window(
-        onCloseRequest = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
+        onCloseRequest = {
+            if (DesktopWindowVisibility.onCloseRequest()) {
+                DesktopAppLifecycle.shutdown()
+                exitApplication()
+            }
+        },
         visible = visible,
         title = "Hemu",
         icon = painterResource(Res.drawable.logo),
         state = state,
+        alwaysOnTop = alwaysOnTop,
         // No system title bar on Windows, where the application draws its own instead — see
         // [DesktopWindowChrome].
         undecorated = DesktopPlatform.drawsOwnWindowFrame,
@@ -112,6 +119,11 @@ private fun desktopMain() = application {
         val openingSize = remember { state.size }
         LaunchedEffect(composeWindow) {
             DesktopWindowVisibility.attachWindow(composeWindow)
+        }
+        LaunchedEffect(alwaysOnTop, composeWindow) {
+            composeWindow.isAlwaysOnTop = alwaysOnTop
+        }
+        LaunchedEffect(composeWindow) {
             // AWT's default is white, and it is what shows for the frame or two a moved or resized
             // window takes to repaint: a white band along its edges.
             // Not over a transparent window, whose clear background is what the material shows
@@ -174,7 +186,12 @@ private fun desktopMain() = application {
                 },
                 // The same door the system's close button went through, so the tray keeps the
                 // process alive exactly as it did before.
-                close = { if (DesktopWindowVisibility.onCloseRequest()) exitApplication() },
+                close = {
+                    if (DesktopWindowVisibility.onCloseRequest()) {
+                        DesktopAppLifecycle.shutdown()
+                        exitApplication()
+                    }
+                },
             )
         }
         CompositionLocalProvider(

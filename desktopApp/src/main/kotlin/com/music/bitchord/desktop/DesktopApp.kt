@@ -67,6 +67,9 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -127,6 +130,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeMute
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowBack
@@ -687,10 +694,11 @@ fun BitChordDesktopApp() {
     }
     var playbackSpeed by remember { mutableStateOf(persistence.string("playback_speed", "1.0").toFloatOrNull() ?: 1.0f) }
     var volume by remember { mutableStateOf(persistence.string("volume", "1.0").toFloatOrNull()?.coerceIn(0.0f, 1.0f) ?: 1.0f) }
+    var lastNonZeroVolume by remember { mutableStateOf(if (volume > 0.001f) volume else 0.8f) }
     var crossfadeSeconds by remember { mutableStateOf(persistence.string("crossfade_seconds", "0").toIntOrNull()?.coerceIn(0, 12) ?: 0) }
     var downloadQuality by remember { mutableStateOf(persistence.string("download_quality", "LOSSLESS")) }
     var trayIconEnabled by remember { mutableStateOf(persistence.boolean("tray_icon", true)) }
-    var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", true)) }
+    var closeToTray by remember { mutableStateOf(persistence.boolean("close_to_tray", false)) }
     // The three the FFmpeg engine unlocked: none of them could exist while JavaFX owned the decode,
     // because none of them can be done without the samples themselves.
     var spatialAudio by remember { mutableStateOf(persistence.boolean("spatial_audio", false)) }
@@ -2567,6 +2575,10 @@ fun BitChordDesktopApp() {
         runCatching { Res.readBytes("drawable/logo.svg") }.onSuccess(tray::setIcon)
     }
     LaunchedEffect(tray) {
+        DesktopAppLifecycle.onShutdown = {
+            playbackEngine.shutdown()
+            DesktopWindowsMedia.stop()
+        }
         DesktopTrayMenu.bind(
             onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
             onNext = ::playNext,
@@ -2580,11 +2592,7 @@ fun BitChordDesktopApp() {
                 openSettings()
             },
             onQuit = {
-                // Native work first: the audio thread and the media controls are inside FFmpeg,
-                // WASAPI and WinRT, and exitProcess would unload those libraries under them.
-                playbackEngine.shutdown()
-                DesktopWindowsMedia.stop()
-                exitProcess(0)
+                DesktopAppLifecycle.shutdown()
             },
         )
     }
@@ -3343,6 +3351,7 @@ fun BitChordDesktopApp() {
                         onOpenSettings = ::openSettings,
                         focusSearch = searchFocusRequested,
                         onSearchFocused = { searchFocusRequested = false },
+                        onImportPlaylist = { spotifyImportOpen = true },
                     )
                 },
                 bottomBar = { compact ->
@@ -3355,6 +3364,12 @@ fun BitChordDesktopApp() {
                         onExpand = { overlays.nowPlaying = true },
                         onPlayPause = { if (selectedSong != null) togglePlayPauseFromUser() },
                         onNext = ::playNext,
+                        onPrevious = ::playPrevious,
+                        volume = volume,
+                        onVolumeChange = {
+                            volume = it
+                            persistence.saveString("volume", it.toString())
+                        },
                     )
                 },
                 trailing = {
@@ -4298,8 +4313,8 @@ fun BitChordDesktopApp() {
                             onHistoryClear = DesktopSearchHistory::clear,
                             onTypeaheadLongPress = ::openMenu,
                             contentPadding = sharedPagePadding,
-                            topPadding = 0.dp,
-                            showField = false,
+                            topPadding = 12.dp,
+                            showField = true,
                         )
                         destination == DesktopDestination.LIBRARY && libraryShowAll != null -> Column(Modifier.fillMaxSize()) {
                             // The phone keeps the grid's sort beside it, in the bar above; here it sits
@@ -4457,6 +4472,7 @@ private fun DesktopTopBar(
     val reduceAnimation by DesktopPlayerSettings.reduceAnimation.collectAsState()
     val mixPulse = rememberMixPulse({ mixBlend.value }, enabled = !reduceAnimation, slow = true)
     val currentProgress by rememberUpdatedState(progress)
+    var lastNonZeroVolume by remember { mutableStateOf(if (volume > 0.001f) volume else 0.8f) }
 
     // Apple Music uses one calm strip for both player controls and window furniture. The left
     // sidebar owns the traffic lights; the rest is a balanced transport / now-playing / utility
@@ -4574,15 +4590,16 @@ private fun DesktopTopBar(
                         Modifier.weight(1f).padding(horizontal = 14.dp),
                         contentAlignment = Alignment.Center,
                     ) {
+                        val topCapsuleShape = RoundedCornerShape(10.dp)
                         Surface(
                             modifier = Modifier
                                 .widthIn(min = 300.dp, max = 520.dp)
                                 .fillMaxWidth()
                                 .height(46.dp)
-                                .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(4.dp))
-                                .clip(RoundedCornerShape(4.dp))
+                                .clip(topCapsuleShape)
+                                .desktopBarGlass(topCapsuleShape)
                                 .clickable(onClick = onOpenNowPlaying),
-                            color = Color(0xFF323236),
+                            color = Color.Transparent,
                             tonalElevation = 0.dp,
                         ) {
                             Box(Modifier.fillMaxSize()) {
@@ -4669,19 +4686,39 @@ private fun DesktopTopBar(
                     horizontalArrangement = Arrangement.spacedBy(1.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Icon(
-                        Icons.Rounded.VolumeUp,
-                        DesktopStrings["d_volume", "Volume"],
-                        tint = DesktopSecondary,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(Modifier.width(8.dp))
+                    DesktopToolbarButton(
+                        onClick = {
+                            if (volume > 0.001f) {
+                                lastNonZeroVolume = volume
+                                onVolumeChange(0f)
+                            } else {
+                                onVolumeChange(if (lastNonZeroVolume > 0.05f) lastNonZeroVolume else 0.8f)
+                            }
+                        },
+                        size = 32.dp,
+                    ) {
+                        val volumeIcon = when {
+                            volume <= 0.001f -> Icons.AutoMirrored.Rounded.VolumeOff
+                            volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        }
+                        Icon(
+                            volumeIcon,
+                            if (volume <= 0.001f) "Unmute" else "Mute",
+                            tint = if (volume <= 0.001f) DesktopAccent else DesktopSecondary,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
                     DesktopThinSlider(
                         value = volume,
-                        onValueChange = onVolumeChange,
+                        onValueChange = {
+                            if (it > 0.001f) lastNonZeroVolume = it
+                            onVolumeChange(it)
+                        },
                         idleHeight = 4.dp,
                         activeHeight = 8.dp,
-                        modifier = Modifier.width(78.dp),
+                        modifier = Modifier.width(84.dp),
                     )
                     Spacer(Modifier.width(5.dp))
                     DesktopToolbarButton(onClick = onOpenAudioOutput, size = 32.dp) {
@@ -4760,6 +4797,7 @@ private fun DesktopSidebar(
     /** Search was picked: the sidebar's box is the page's field, so it takes the focus. */
     focusSearch: Boolean,
     onSearchFocused: () -> Unit,
+    onImportPlaylist: () -> Unit = {},
 ) {
     val searchFocusRequester = remember { FocusRequester() }
     LaunchedEffect(focusSearch) {
@@ -4908,6 +4946,12 @@ private fun DesktopSidebar(
             if (hiddenSidebar.isNotEmpty()) {
                 DesktopSidebarRestoreRow(hiddenSidebar)
             }
+            DesktopSidebarItem(
+                Icons.AutoMirrored.Rounded.PlaylistAdd,
+                "Import Playlist",
+                false,
+                onClick = onImportPlaylist,
+            )
             DesktopSidebarItem(Icons.Rounded.Settings, "Settings", settingsOpen) {
                 onOpenSettings()
             }
@@ -5053,6 +5097,9 @@ private fun DesktopBottomChrome(
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
+    volume: Float = 1.0f,
+    onVolumeChange: (Float) -> Unit = {},
 ) {
     Column(
         Modifier
@@ -5061,13 +5108,16 @@ private fun DesktopBottomChrome(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (compact && song != null) {
+        if (song != null) {
             DesktopMiniPlayer(
                 song = song,
                 isPlaying = isPlaying,
                 onExpand = onExpand,
                 onPlayPause = onPlayPause,
                 onNext = onNext,
+                onPrevious = onPrevious,
+                volume = volume,
+                onVolumeChange = onVolumeChange,
             )
         }
         DesktopFloatingNavigation(destination, onDestinationSelected)
@@ -5080,16 +5130,16 @@ private fun DesktopFloatingNavigation(
     onDestinationSelected: (DesktopDestination) -> Unit,
 ) {
     val tabs = listOf(
-        DesktopDestination.LISTEN_NOW to (BitChordIcons.Play to "Play"),
+        DesktopDestination.LISTEN_NOW to (BitChordIcons.Play to "Listen Now"),
         DesktopDestination.EXPLORE to (BitChordIcons.Explore to "Explore"),
         DesktopDestination.LIBRARY to (BitChordIcons.Library to "Library"),
         DesktopDestination.SEARCH to (BitChordIcons.Search to "Search"),
     )
-    val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LIBRARY
+    val selected = tabs.firstOrNull { it.first == destination }?.first ?: DesktopDestination.LISTEN_NOW
     val shape = RoundedCornerShape(percent = 50)
     Surface(
         modifier = Modifier
-            .widthIn(max = 440.dp)
+            .widthIn(max = 480.dp)
             .fillMaxWidth()
             .clip(shape)
             .desktopBarGlass(shape),
@@ -5129,29 +5179,141 @@ private fun DesktopMiniPlayer(
     onExpand: () -> Unit,
     onPlayPause: () -> Unit,
     onNext: () -> Unit,
+    onPrevious: () -> Unit = {},
+    volume: Float = 1.0f,
+    onVolumeChange: (Float) -> Unit = {},
 ) {
     val shape = RoundedCornerShape(percent = 50)
-    Row(
-        Modifier
-            .widthIn(max = 440.dp)
+    val offsetX = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val interaction = remember { MutableInteractionSource() }
+    val isHovered by interaction.collectIsHoveredAsState()
+    val alwaysOnTop by DesktopAlwaysOnTop.enabled.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .clip(shape)
-            .desktopBarGlass(shape)
-            .clickable(onClick = onExpand)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .hoverable(interaction),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        DesktopArtwork(song.thumbnailUrl, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), px = ROW_ART_PX)
-        Spacer(Modifier.width(10.dp))
-        Column(Modifier.weight(1f)) {
-            Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-            Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.value.roundToInt(), 0) }
+                .clip(shape)
+                .desktopBarGlass(shape)
+                .draggable(
+                    orientation = Orientation.Horizontal,
+                    state = rememberDraggableState { delta ->
+                        scope.launch {
+                            offsetX.snapTo((offsetX.value + delta).coerceIn(-150f, 150f))
+                        }
+                    },
+                    onDragStopped = { velocity ->
+                        val currentOffset = offsetX.value
+                        if (currentOffset < -50f || velocity < -300f) {
+                            onNext()
+                        } else if (currentOffset > 50f || velocity > 300f) {
+                            onPrevious()
+                        }
+                        scope.launch {
+                            offsetX.animateTo(0f, animationSpec = spring(stiffness = Spring.StiffnessMediumLow))
+                        }
+                    },
+                )
+                .clickable(onClick = onExpand)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            DesktopArtwork(song.thumbnailUrl, Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)), px = ROW_ART_PX)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(song.artist, color = DesktopSecondary, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            IconButton(
+                onClick = { DesktopAlwaysOnTop.toggle() },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.PushPin,
+                    contentDescription = if (alwaysOnTop) "Pinned on top" else "Pin on top",
+                    tint = if (alwaysOnTop) Color(0xFF00E5FF) else Color.White.copy(alpha = 0.45f),
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            IconButton(onClick = onPrevious) {
+                Icon(Icons.Rounded.FastRewind, DesktopStrings["widget_previous", "Previous"], tint = Color.White)
+            }
+            IconButton(onClick = onPlayPause) {
+                Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White)
+            }
+            IconButton(onClick = onNext) {
+                Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White)
+            }
         }
-        IconButton(onClick = onPlayPause) {
-            Icon(if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, if (isPlaying) "Pause" else "Play", tint = Color.White)
-        }
-        IconButton(onClick = onNext) {
-            Icon(Icons.Rounded.FastForward, DesktopStrings["widget_next", "Next"], tint = Color.White)
+
+        AnimatedVisibility(
+            visible = isHovered,
+            enter = fadeIn(tween(160)) + expandVertically(tween(160)),
+            exit = fadeOut(tween(140)) + shrinkVertically(tween(140)),
+        ) {
+            val volShape = RoundedCornerShape(percent = 50)
+            Row(
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .clip(volShape)
+                    .desktopBarGlass(volShape)
+                    .pointerInput(volume) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Initial)
+                                if (event.type == PointerEventType.Scroll) {
+                                    val delta = event.changes.firstOrNull()?.scrollDelta?.y ?: 0f
+                                    if (delta != 0f) {
+                                        val step = if (delta < 0) 0.05f else -0.05f
+                                        onVolumeChange((volume + step).coerceIn(0f, 1f))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                IconButton(
+                    onClick = {
+                        if (volume > 0.01f) onVolumeChange(0f) else onVolumeChange(0.8f)
+                    },
+                    modifier = Modifier.size(24.dp),
+                ) {
+                    Icon(
+                        imageVector = when {
+                            volume <= 0.001f -> Icons.AutoMirrored.Rounded.VolumeOff
+                            volume < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+                            else -> Icons.AutoMirrored.Rounded.VolumeUp
+                        },
+                        contentDescription = "Volume",
+                        tint = DesktopAccent,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                DesktopThinSlider(
+                    value = volume,
+                    onValueChange = onVolumeChange,
+                    modifier = Modifier.weight(1f).height(18.dp),
+                )
+                Text(
+                    text = "${(volume * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier.width(36.dp),
+                )
+            }
         }
     }
 }
@@ -5276,24 +5438,27 @@ private fun DesktopFrame(
                 Box(Modifier.fillMaxWidth().weight(1f)) {
                     BoxWithConstraints(Modifier.fillMaxSize()) {
                         val compact = maxWidth < 980.dp
+                        val mobileNavBar by DesktopAppearanceSettings.useBottomNavBar.collectAsState()
+                        val showBottomBar = compact || mobileNavBar
                         Row(Modifier.fillMaxSize()) {
-                            if (!compact) sidebar()
+                            if (!showBottomBar) sidebar()
                             Column(Modifier.weight(1f).fillMaxHeight()) {
-                                topBar(compact)
+                                topBar(showBottomBar)
                                 Row(Modifier.fillMaxWidth().weight(1f)) {
                                     Box(
                                         Modifier
                                             .weight(1f)
-                                            .fillMaxHeight(),
+                                            .fillMaxHeight()
+                                            .then(if (haze != null) Modifier.hazeSource(haze) else Modifier),
                                     ) {
                                         content(
                                             PaddingValues(
                                                 start = 0.dp,
                                                 end = 0.dp,
-                                                bottom = if (compact) 128.dp else 16.dp,
+                                                bottom = if (showBottomBar) 128.dp else 16.dp,
                                             ),
                                         )
-                                        if (compact) {
+                                        if (showBottomBar) {
                                             Box(Modifier.align(Alignment.BottomCenter)) { bottomBar(true) }
                                         }
                                     }
@@ -6416,6 +6581,13 @@ private fun DesktopSettingsScreen(
             }
             if (section == DesktopSettingsSection.APPEARANCE) item {
                 SettingsGroup(DesktopStrings["appearance", "Appearance"]) {
+                    val useBottomNavBar by DesktopAppearanceSettings.useBottomNavBar.collectAsState()
+                    SettingsToggle(
+                        "Mobile-style navigation bar",
+                        "Show the floating bottom glass bar and mini player like on mobile",
+                        useBottomNavBar,
+                        DesktopAppearanceSettings::setUseBottomNavBar,
+                    )
                     val reduceDynamicBlur by DesktopAppearanceSettings.reduceDynamicBlur.collectAsState()
                     SettingsToggle(
                         DesktopStrings["reduce_dynamic_blur", "Reduce dynamic blur"],
