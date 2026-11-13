@@ -254,7 +254,7 @@ object StreamResolver {
      * four-second start into twenty-six; at five, the same stall costs about
      * six seconds all in.
      */
-    private const val EXTRACTOR_TIMEOUT_SECONDS = 5L
+    private const val EXTRACTOR_TIMEOUT_SECONDS = 12L
 
     /**
      * @return a directly streamable URL that has been proven to serve bytes,
@@ -820,7 +820,7 @@ object StreamResolver {
             .build()
     }
 
-    private const val PROBE_TIMEOUT_SECONDS = 6L
+    private const val PROBE_TIMEOUT_SECONDS = 3L
 
     /** Where googlevideo stops authorising some clients' URLs (InnerTubeX: "CDN 403 after 1 MiB"). */
     private const val AUTH_BOUNDARY_BYTES = 1024L * 1024
