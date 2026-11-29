@@ -323,10 +323,17 @@ class Program {
     }
 
     static void LaunchBrowser(string url) {
-        // Check if the extension folder exists next to TuneIN.exe
         string extensionDir = Path.Combine(baseDir, "extension");
-        bool hasExtension = Directory.Exists(extensionDir) &&
-                            File.Exists(Path.Combine(extensionDir, "manifest.json"));
+        if (!File.Exists(Path.Combine(extensionDir, "manifest.json"))) {
+            string devExt = Path.Combine(baseDir, "web", "extension", ".output", "chrome-mv3");
+            if (File.Exists(Path.Combine(devExt, "manifest.json"))) {
+                extensionDir = devExt;
+            }
+        }
+        bool hasExtension = File.Exists(Path.Combine(extensionDir, "manifest.json"));
+
+        string profileDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "TuneIN", "BrowserProfile");
+        try { Directory.CreateDirectory(profileDir); } catch { }
 
         string[] candidates = new string[] {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google\\Chrome\\Application\\chrome.exe"),
@@ -341,14 +348,10 @@ class Program {
         foreach (string browser in candidates) {
             if (File.Exists(browser)) {
                 try {
-                    // Build args: auto-load the bundled extension if present
-                    string args = "--app=" + url;
+                    string args = "--user-data-dir=\"" + profileDir + "\" --no-first-run --no-default-browser-check --app=" + url;
                     if (hasExtension) {
-                        // --load-extension auto-loads it without any user steps.
-                        // Chrome will show a one-time "Developer mode" banner but
-                        // the extension is fully functional immediately.
                         args = "--load-extension=\"" + extensionDir + "\" " + args;
-                        Log("Auto-loading extension from: " + extensionDir);
+                        Log("Auto-loading extension with dedicated profile: " + extensionDir);
                     }
                     ProcessStartInfo psi = new ProcessStartInfo {
                         FileName = browser,
@@ -361,7 +364,6 @@ class Program {
             }
         }
 
-        // Fallback: open in default browser (extension won't auto-load here)
         try {
             Process.Start(new ProcessStartInfo {
                 FileName = url,
