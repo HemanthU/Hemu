@@ -14,6 +14,7 @@ class Program {
     private static string distFolder;
     private static bool isRunning = true;
     private static NotifyIcon trayIcon;
+    private static string baseDir;
 
     private static string logFile;
 
@@ -27,7 +28,7 @@ class Program {
 
     [STAThread]
     static void Main() {
-        string baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        baseDir = AppDomain.CurrentDomain.BaseDirectory;
         logFile = Path.Combine(baseDir, "hemu.log");
         Log("=== Hemu starting ===");
 
@@ -322,6 +323,11 @@ class Program {
     }
 
     static void LaunchBrowser(string url) {
+        // Check if the extension folder exists next to Hemu.exe
+        string extensionDir = Path.Combine(baseDir, "extension");
+        bool hasExtension = Directory.Exists(extensionDir) &&
+                            File.Exists(Path.Combine(extensionDir, "manifest.json"));
+
         string[] candidates = new string[] {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Google\\Chrome\\Application\\chrome.exe"),
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86), "Google\\Chrome\\Application\\chrome.exe"),
@@ -335,9 +341,18 @@ class Program {
         foreach (string browser in candidates) {
             if (File.Exists(browser)) {
                 try {
+                    // Build args: auto-load the bundled extension if present
+                    string args = "--app=" + url;
+                    if (hasExtension) {
+                        // --load-extension auto-loads it without any user steps.
+                        // Chrome will show a one-time "Developer mode" banner but
+                        // the extension is fully functional immediately.
+                        args = "--load-extension=\"" + extensionDir + "\" " + args;
+                        Log("Auto-loading extension from: " + extensionDir);
+                    }
                     ProcessStartInfo psi = new ProcessStartInfo {
                         FileName = browser,
-                        Arguments = "--app=" + url,
+                        Arguments = args,
                         UseShellExecute = false
                     };
                     Process.Start(psi);
@@ -346,6 +361,7 @@ class Program {
             }
         }
 
+        // Fallback: open in default browser (extension won't auto-load here)
         try {
             Process.Start(new ProcessStartInfo {
                 FileName = url,
