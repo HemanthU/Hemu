@@ -42,7 +42,7 @@ class Program {
 
         if (!createdNew) {
             Log("Already running, launching browser and exiting.");
-            LaunchBrowser("http://localhost:5173");
+            LaunchBrowser("http://localhost:5174");
             return;
         }
 
@@ -58,15 +58,15 @@ class Program {
             Log("Serving dist folder: " + distFolder);
 
             // Start the zero-permission TCP static server
-            StartServer(5173);
-            Log("Server started on port 5173");
+            StartServer(5174);
+            Log("Server started on port 5174");
 
             // Small delay to ensure sockets are ready
             Thread.Sleep(100);
 
             // Launch browser in app mode
             Log("Launching browser...");
-            LaunchBrowser("http://localhost:5173");
+            LaunchBrowser("http://localhost:5174");
 
             // Initialize system tray icon to keep process alive reliably
             Application.EnableVisualStyles();
@@ -85,7 +85,7 @@ class Program {
             }
 
             ContextMenu contextMenu = new ContextMenu();
-            contextMenu.MenuItems.Add("Open TuneIN", (s, e) => LaunchBrowser("http://localhost:5173"));
+            contextMenu.MenuItems.Add("Open TuneIN", (s, e) => LaunchBrowser("http://localhost:5174"));
             contextMenu.MenuItems.Add("-");
             contextMenu.MenuItems.Add("Exit TuneIN", (s, e) => {
                 Log("Exit requested from tray menu.");
@@ -103,7 +103,7 @@ class Program {
             trayIcon.Click += (s, e) => {
                 MouseEventArgs me = e as MouseEventArgs;
                 if (me == null || me.Button == MouseButtons.Left) {
-                    LaunchBrowser("http://localhost:5173");
+                    LaunchBrowser("http://localhost:5174");
                 }
             };
 

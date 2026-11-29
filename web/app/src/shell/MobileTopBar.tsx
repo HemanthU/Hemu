@@ -1,6 +1,5 @@
 import { Menu } from 'lucide-react';
 import { PrefetchLink } from '@/components/PrefetchLink';
-import { LogoMark } from '@/components/icons/LogoMark';
 import { useUi } from '@/state/ui';
 
 /** Below 484px the sidebar folds into this bar and a drawer (report §11). */
@@ -12,7 +11,6 @@ export function MobileTopBar() {
         <Menu size={22} strokeWidth={2} />
       </button>
       <PrefetchLink to="/home" className="inline-flex items-center gap-1.5 justify-self-center type-[700_16px/20px]" aria-label="TuneIN, Home">
-        <LogoMark size={20} className="text-primary" />
         <span>TuneIN</span>
       </PrefetchLink>
       <span className="w-11" />

@@ -241,7 +241,6 @@ export function Sidebar() {
               aria-label="TuneIN, Home"
               onClick={close}
             >
-              <LogoMark size={28} className="rounded-[7px] shadow-sm flex-none" />
               <span className="type-[700_20px/24px] tracking-tight text-primary">TuneIN</span>
             </PrefetchLink>
             <div className="flex items-center gap-1">
