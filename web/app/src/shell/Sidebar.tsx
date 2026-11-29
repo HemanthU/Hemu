@@ -218,8 +218,8 @@ export function Sidebar() {
             <PrefetchLink
               to="/home"
               className="grid place-items-center rounded-[8px] p-1 hover:opacity-90 transition-opacity"
-              aria-label="Hemu, Home"
-              title="Hemu Home"
+              aria-label="TuneIN, Home"
+              title="TuneIN Home"
               onClick={close}
             >
               <LogoMark size={32} className="rounded-[8px] shadow-sm flex-none" />
@@ -238,11 +238,11 @@ export function Sidebar() {
             <PrefetchLink
               to="/home"
               className="inline-flex items-center gap-2.5 rounded-[8px] p-1 hover:opacity-90 transition-opacity"
-              aria-label="Hemu, Home"
+              aria-label="TuneIN, Home"
               onClick={close}
             >
               <LogoMark size={28} className="rounded-[7px] shadow-sm flex-none" />
-              <span className="type-[700_20px/24px] tracking-tight text-primary">Hemu</span>
+              <span className="type-[700_20px/24px] tracking-tight text-primary">TuneIN</span>
             </PrefetchLink>
             <div className="flex items-center gap-1">
               <button

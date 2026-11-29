@@ -17,7 +17,7 @@ function trackSeedOf(id: string | null | undefined): number {
 
 /**
  * Namida / SoundCloud vertical audio waveform spectrum bars scrubber,
- * matching ThinSlider.kt from the Hemu mobile app.
+ * matching ThinSlider.kt from the TuneIN mobile app.
  */
 export function WaveformScrubber({ className = '' }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);

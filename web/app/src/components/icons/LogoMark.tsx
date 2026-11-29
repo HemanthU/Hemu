@@ -4,7 +4,7 @@ export function LogoMark({ size = 22, className }: { size?: number; className?: 
   return (
     <img
       src={logoUrl}
-      alt="Hemu"
+      alt="TuneIN"
       width={size}
       height={size}
       className={`rounded-[6px] object-contain flex-none ${className ?? ''}`}

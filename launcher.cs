@@ -29,13 +29,13 @@ class Program {
     [STAThread]
     static void Main() {
         baseDir = AppDomain.CurrentDomain.BaseDirectory;
-        logFile = Path.Combine(baseDir, "hemu.log");
-        Log("=== Hemu starting ===");
+        logFile = Path.Combine(baseDir, "tunein.log");
+        Log("=== TuneIN starting ===");
 
         bool createdNew = true;
         Mutex mutex = null;
         try {
-            mutex = new Mutex(true, "Hemu_Music_Player_Instance", out createdNew);
+            mutex = new Mutex(true, "TuneIN_Music_Player_Instance", out createdNew);
         } catch (Exception ex) {
             Log("Mutex exception: " + ex.Message);
         }
@@ -71,9 +71,9 @@ class Program {
             // Initialize system tray icon to keep process alive reliably
             Application.EnableVisualStyles();
             trayIcon = new NotifyIcon();
-            trayIcon.Text = "Hemu Music Player";
+            trayIcon.Text = "TuneIN Music Player";
 
-            string iconPath = Path.Combine(baseDir, "Hemu.ico");
+            string iconPath = Path.Combine(baseDir, "TuneIN.ico");
             if (File.Exists(iconPath)) {
                 try {
                     trayIcon.Icon = new Icon(iconPath);
@@ -85,9 +85,9 @@ class Program {
             }
 
             ContextMenu contextMenu = new ContextMenu();
-            contextMenu.MenuItems.Add("Open Hemu", (s, e) => LaunchBrowser("http://localhost:5173"));
+            contextMenu.MenuItems.Add("Open TuneIN", (s, e) => LaunchBrowser("http://localhost:5173"));
             contextMenu.MenuItems.Add("-");
-            contextMenu.MenuItems.Add("Exit Hemu", (s, e) => {
+            contextMenu.MenuItems.Add("Exit TuneIN", (s, e) => {
                 Log("Exit requested from tray menu.");
                 isRunning = false;
                 try { if (v4Listener != null) v4Listener.Stop(); } catch { }
@@ -112,7 +112,7 @@ class Program {
             Log("Application.Run exited.");
         } catch (Exception ex) {
             Log("Fatal error: " + ex.ToString());
-            MessageBox.Show("Hemu failed to start: " + ex.Message, "Hemu Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            MessageBox.Show("TuneIN failed to start: " + ex.Message, "TuneIN Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         } finally {
             isRunning = false;
             try { if (v4Listener != null) v4Listener.Stop(); } catch { }
@@ -125,7 +125,7 @@ class Program {
                 try { mutex.ReleaseMutex(); } catch { }
                 mutex.Dispose();
             }
-            Log("=== Hemu stopped ===");
+            Log("=== TuneIN stopped ===");
         }
     }
 
@@ -323,7 +323,7 @@ class Program {
     }
 
     static void LaunchBrowser(string url) {
-        // Check if the extension folder exists next to Hemu.exe
+        // Check if the extension folder exists next to TuneIN.exe
         string extensionDir = Path.Combine(baseDir, "extension");
         bool hasExtension = Directory.Exists(extensionDir) &&
                             File.Exists(Path.Combine(extensionDir, "manifest.json"));
