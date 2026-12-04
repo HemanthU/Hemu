@@ -17,6 +17,7 @@ import {
 } from './mappers';
 import type {
   AlbumPage,
+  ArtistRef,
   MusicItem,
   ArtistPage,
   BrowseLink,
@@ -91,15 +92,138 @@ export async function searchSongs(query: string): Promise<Track[]> {
   return mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
 }
 
+export interface VideoCandidate {
+  videoId: string;
+  title: string;
+  artists: ArtistRef[];
+  durationSec: number | null;
+}
+
 /** Searches YouTube Music's Videos shelf (with mixed-search fallback) for [query]. */
-export async function searchVideos(query: string): Promise<Array<{ videoId: string }>> {
+export async function searchVideos(query: string): Promise<VideoCandidate[]> {
   const yt = await getMusicClient();
   const search = await yt.music.search(query, { type: 'video' });
   const shelf = search.videos ?? search.contents?.find((c) => c.type === 'MusicShelf');
   const direct = mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
   if (direct.length > 0) return direct;
   const mixed = await fetchSearch(query);
-  return mixed.videos.filter((v): v is Extract<(typeof mixed.videos)[number], { videoId: string }> => 'videoId' in v);
+  return mixed.videos
+    .filter((v): v is Extract<(typeof mixed.videos)[number], { id: string }> => v.kind === 'video' && !!v.id)
+    .map((v) => ({
+      videoId: v.id,
+      title: v.title,
+      artists: v.artists,
+      durationSec: v.durationSec,
+    }));
+}
+
+const TITLE_NOISE_RE = /\s*[\[(](?:official\s+)?(?:audio|lyrical?|lyrics|visualizer|topic|from\s+["'][^"']+["'])[\])]/gi;
+const OFFICIAL_VIDEO_RE = /\b(official\s*(music\s*)?video|music\s*video|video\s*song|full\s*video|official\s*mv|\bmv\b)\b/i;
+const UNWANTED_VIDEO_RE = /\b(cover|reaction|slowed|reverb|8d|karaoke|instrumental|tutorial|shorts?|whatsapp\s*status|status|mashup|lofi|lo-fi|nightcore|sped\s*up)\b/i;
+const OFFICIAL_LABEL_RE = /\b(vevo|t-series|sony\s*music|zee\s*music|tips|yrf|saregama|universal|warner|atlantic|columbia|records|music)\b/i;
+
+function normalizeMatchText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(TITLE_NOISE_RE, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Searches YouTube for the official music video matching [track], filtering by
+ * channel/artist, clean title similarity, official-video signals, and duration.
+ */
+export async function findBestMusicVideo(track: {
+  videoId: string;
+  title: string;
+  artist: string;
+  artists?: ArtistRef[];
+  durationSec?: number | null;
+}): Promise<string | null> {
+  const cleanTitle = track.title.replace(TITLE_NOISE_RE, '').trim() || track.title;
+  const primaryArtist = (track.artists?.[0]?.name ?? track.artist.split(/[,&]/)[0] ?? '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .trim();
+  const baseQuery = `${cleanTitle} ${primaryArtist}`.trim();
+  if (!baseQuery) return null;
+
+  const [officialHits, plainHits] = await Promise.all([
+    searchVideos(`${baseQuery} official video`).catch(() => [] as VideoCandidate[]),
+    searchVideos(baseQuery).catch(() => [] as VideoCandidate[]),
+  ]);
+
+  const seen = new Set<string>();
+  const candidates = [...officialHits, ...plainHits].filter((c) => {
+    if (!c.videoId || c.videoId === track.videoId || seen.has(c.videoId)) return false;
+    seen.add(c.videoId);
+    return true;
+  });
+  if (candidates.length === 0) return null;
+
+  const targetTitleTokens = new Set(normalizeMatchText(cleanTitle).split(' ').filter((t) => t.length > 1));
+  const targetArtistIds = new Set((track.artists ?? []).map((a) => a.id).filter((id): id is string => !!id));
+  const targetArtistNames = [
+    ...(track.artists ?? []).map((a) => normalizeMatchText(a.name.replace(/\s*-\s*Topic$/i, ''))),
+    ...track.artist.split(/[,&]/).map((a) => normalizeMatchText(a.replace(/\s*-\s*Topic$/i, ''))),
+  ].filter(Boolean);
+
+  let best: { videoId: string; score: number } | null = null;
+  for (const c of candidates) {
+    let score = 0;
+    const candTitleNorm = normalizeMatchText(c.title);
+    const candTitleTokens = new Set(candTitleNorm.split(' ').filter((t) => t.length > 1));
+
+    // 1. Title overlap
+    if (targetTitleTokens.size > 0) {
+      let matched = 0;
+      for (const t of targetTitleTokens) {
+        if (candTitleTokens.has(t)) matched++;
+      }
+      const ratio = matched / targetTitleTokens.size;
+      if (ratio >= 0.8) score += 40;
+      else if (ratio >= 0.5) score += 15;
+      else score -= 60;
+    }
+
+    // 2. Channel / Artist filter
+    const candIds = c.artists.map((a) => a.id).filter((id): id is string => !!id);
+    const candNames = c.artists.map((a) => normalizeMatchText(a.name.replace(/\s*-\s*Topic$/i, '')));
+    const channelIdMatch = candIds.some((id) => targetArtistIds.has(id));
+    const artistNameMatch = candNames.some((cn) =>
+      targetArtistNames.some((tn) => cn && tn && (cn.includes(tn) || tn.includes(cn))),
+    );
+    const titleMentionsArtist = primaryArtist.length > 1 && candTitleNorm.includes(normalizeMatchText(primaryArtist));
+    const labelChannel = candNames.some((cn) => OFFICIAL_LABEL_RE.test(cn));
+
+    if (channelIdMatch) score += 70;
+    else if (artistNameMatch) score += 45;
+    else if (labelChannel && titleMentionsArtist) score += 25;
+    else if (titleMentionsArtist) score += 5;
+    else score -= 35;
+
+    // 3. Official video vs unwanted covers/reactions/slowed
+    if (OFFICIAL_VIDEO_RE.test(c.title)) score += 20;
+    const unwantedMatch = c.title.match(UNWANTED_VIDEO_RE);
+    if (unwantedMatch && !track.title.toLowerCase().includes(unwantedMatch[0].toLowerCase())) {
+      score -= 70;
+    }
+
+    // 4. Duration match
+    if (track.durationSec && track.durationSec > 0 && c.durationSec && c.durationSec > 0) {
+      const diff = Math.abs(c.durationSec - track.durationSec);
+      if (c.durationSec < 50 || diff > 90) score -= 80;
+      else if (diff <= 20) score += 35;
+      else if (diff <= 45) score += 15;
+    }
+
+    if (!best || score > best.score) {
+      best = { videoId: c.videoId, score };
+    }
+  }
+
+  return best && best.score >= 45 ? best.videoId : null;
 }
 
 export async function fetchSuggestions(input: string): Promise<Suggestions> {

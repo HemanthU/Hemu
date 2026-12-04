@@ -19,7 +19,7 @@ import { TrackMenu } from '@/components/music/TrackMenu';
 import { albumHref } from '@/components/music/links';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
-import { searchVideos } from '@/data/music/api';
+import { findBestMusicVideo } from '@/data/music/api';
 import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
@@ -158,9 +158,11 @@ export function FullScreenPlayer() {
   const videoAvailable = useHasVideo(nowPlaying?.videoId);
   const [showVideo, setShowVideo] = useState(true);
   const [searchingVideo, setSearchingVideo] = useState(false);
+  const [videoNotice, setVideoNotice] = useState<string | null>(null);
   const video = videoAvailable && showVideo;
 
   const handleToggleVideo = async () => {
+    setVideoNotice(null);
     if (video) {
       setShowVideo(false);
       return;
@@ -172,14 +174,19 @@ export function FullScreenPlayer() {
     if (!nowPlaying || searchingVideo) return;
     setSearchingVideo(true);
     try {
-      const q = `${nowPlaying.title} ${nowPlaying.artist}`.trim();
-      const matches = await searchVideos(q);
-      const match = matches.find((m) => m.videoId && m.videoId !== nowPlaying.videoId) ?? matches[0];
-      if (match?.videoId) {
+      const matchedId = await findBestMusicVideo({
+        videoId: nowPlaying.videoId,
+        title: nowPlaying.title,
+        artist: nowPlaying.artist,
+        artists: track?.artists,
+        durationSec: track?.durationSec,
+      });
+      if (matchedId) {
         setShowVideo(true);
-        if (match.videoId !== nowPlaying.videoId) {
-          await usePlayer.getState().switchCurrentStream(match.videoId);
-        }
+        await usePlayer.getState().switchCurrentStream(matchedId);
+      } else {
+        setVideoNotice('No matching official music video found');
+        setTimeout(() => setVideoNotice(null), 3000);
       }
     } finally {
       setSearchingVideo(false);
@@ -293,6 +300,11 @@ export function FullScreenPlayer() {
       <button ref={close} className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <X size={20} />
       </button>
+      {videoNotice && (
+        <div className="pointer-events-none absolute top-4 left-1/2 z-2 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-xs text-white backdrop-blur-md">
+          {videoNotice}
+        </div>
+      )}
       {/* The music video's quality, just inside the full-screen button. */}
       {video && (
         <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
