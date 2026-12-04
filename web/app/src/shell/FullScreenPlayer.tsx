@@ -86,6 +86,7 @@ function Transport() {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
+  const karaokeStatus = usePlayer((s) => s.karaokeStatus);
   const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
@@ -152,6 +153,7 @@ export function FullScreenPlayer() {
   const openedAt = useRef(pathname);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
+  const karaokeStatus = usePlayer((s) => s.karaokeStatus);
   const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const setFullScreen = useUi((s) => s.setFullScreen);
@@ -385,11 +387,17 @@ export function FullScreenPlayer() {
                   : 'bg-black/45 text-white/85 hover:bg-black/65 hover:text-white'
               }${hidden}`}
               aria-pressed={karaokeEnabled}
-              aria-label="Karaoke Mode (Reduce Lead Vocals)"
-              title="Karaoke Mode (Reduce Lead Vocals)"
+              aria-label="Karaoke Mode (AI Vocal Removal)"
+              title={
+                karaokeStatus === 'separating'
+                  ? 'Karaoke: Separating vocals with AI…'
+                  : karaokeStatus === 'ai-active'
+                    ? 'Karaoke: AI Instrumental active'
+                    : 'Karaoke Mode (AI Vocal Removal)'
+              }
               onClick={() => setDsp({ karaokeEnabled: !karaokeEnabled })}
             >
-              <Mic2 size={16} />
+              <Mic2 size={16} className={karaokeStatus === 'separating' ? 'animate-pulse' : undefined} />
             </button>
           </div>
 

@@ -22,6 +22,7 @@ import {
 } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
 import { DEFAULT_DSP_SETTINGS, type DspSettings } from '@/playback/audio/dsp';
+import { separateInstrumental } from '@/playback/audio/karaokeSeparator';
 import { useContentFilter, isTrackAllowed } from '@/state/contentFilter';
 import { useSmartLibrary } from '@/data/smartPlaylists';
 import type { LoadedTrack, StreamStats, YouTubeEngine } from '@/playback/youtube/engine';
@@ -84,6 +85,8 @@ interface PlayerState extends Settings {
   automixState: AutoDJSnapshot | null;
   /** A loop mix is playing from its decks: read the position from getPlayhead(), not the element. */
   mixing: boolean;
+  /** Status of the on-device AI vocal-removal stem for Karaoke mode. */
+  karaokeStatus: 'idle' | 'separating' | 'ai-active';
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
   playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
@@ -401,13 +404,142 @@ function syncAutomix() {
 let userPaused = false;
 let lastAutoUnpauseAt = 0;
 
+let stemSource: AudioBufferSourceNode | null = null;
+let stemCleanup: (() => void) | null = null;
+let stemActiveVideoId: string | null = null;
+let stemGeneration = 0;
+
+function stopKaraokeStem(restoreDsp = true) {
+  stemGeneration++;
+  stemActiveVideoId = null;
+  if (stemCleanup) {
+    stemCleanup();
+    stemCleanup = null;
+  }
+  if (stemSource) {
+    try {
+      stemSource.stop();
+    } catch {
+      // Already stopped
+    }
+    stemSource.disconnect();
+    stemSource = null;
+  }
+  if (graph) {
+    applyVolumes();
+    if (restoreDsp) graph.dsp.applySettings(usePlayer.getState().dsp);
+  }
+  if (usePlayer.getState().karaokeStatus !== 'idle') {
+    usePlayer.setState({ karaokeStatus: 'idle' });
+  }
+}
+
+function attachStemToAudio(g: AutomixGraph, buffer: AudioBuffer, videoId: string) {
+  stopKaraokeStem(false);
+  const audio = getAudio();
+  if (!audio) return;
+  stemActiveVideoId = videoId;
+
+  // Mute raw decks in the Web Audio graph while keeping <audio> as the clock.
+  const now = g.ctx.currentTime;
+  for (const d of g.decks) {
+    d.fader.gain.setTargetAtTime(0, now, 0.015);
+  }
+  // Bypass Mid/Side phase cancellation because the buffer is already AI-separated.
+  g.dsp.applySettings({ ...usePlayer.getState().dsp, karaokeEnabled: false });
+
+  const startSource = () => {
+    if (stemSource) {
+      try {
+        stemSource.stop();
+      } catch {
+        // ignore
+      }
+      stemSource.disconnect();
+      stemSource = null;
+    }
+    if (audio.paused || stemActiveVideoId !== videoId) return;
+    const src = g.ctx.createBufferSource();
+    src.buffer = buffer;
+    src.playbackRate.value = audio.playbackRate || 1;
+    src.connect(g.dsp.input);
+    const offset = Math.max(0, Math.min(buffer.duration - 0.05, audio.currentTime));
+    src.start(0, offset);
+    stemSource = src;
+  };
+
+  const onPlay = () => {
+    void g.ctx.resume();
+    startSource();
+  };
+  const onPause = () => {
+    if (stemSource) {
+      try {
+        stemSource.stop();
+      } catch {
+        // ignore
+      }
+      stemSource.disconnect();
+      stemSource = null;
+    }
+  };
+  const onSeeked = () => {
+    if (!audio.paused) startSource();
+  };
+  const onRate = () => {
+    if (stemSource) stemSource.playbackRate.value = audio.playbackRate || 1;
+  };
+
+  audio.addEventListener('play', onPlay);
+  audio.addEventListener('pause', onPause);
+  audio.addEventListener('seeked', onSeeked);
+  audio.addEventListener('ratechange', onRate);
+  stemCleanup = () => {
+    audio.removeEventListener('play', onPlay);
+    audio.removeEventListener('pause', onPause);
+    audio.removeEventListener('seeked', onSeeked);
+    audio.removeEventListener('ratechange', onRate);
+  };
+
+  if (!audio.paused) startSource();
+  usePlayer.setState({ karaokeStatus: 'ai-active' });
+}
+
 function syncDsp() {
-  const { dsp } = usePlayer.getState();
-  if (!graph && !dsp.eqEnabled && !dsp.compressorEnabled) return;
+  const { dsp, nowPlaying } = usePlayer.getState();
+  if (!dsp.karaokeEnabled) {
+    stopKaraokeStem(false);
+  }
+  if (!graph && !dsp.eqEnabled && !dsp.compressorEnabled && !dsp.karaokeEnabled) return;
   void ensureAutomix().then((g) => {
     if (!g) return;
     void g.ctx.resume();
-    g.dsp.applySettings(usePlayer.getState().dsp);
+    const current = usePlayer.getState();
+    if (!current.dsp.karaokeEnabled) {
+      g.dsp.applySettings(current.dsp);
+      return;
+    }
+    const vid = current.nowPlaying?.videoId;
+    if (!vid) {
+      g.dsp.applySettings(current.dsp);
+      return;
+    }
+    if (stemActiveVideoId === vid && stemSource) return;
+
+    // Start immediately with 24dB/oct Mid/Side while AI model separates in background.
+    g.dsp.applySettings(current.dsp);
+    const gen = ++stemGeneration;
+    usePlayer.setState({ karaokeStatus: 'separating' });
+    void separateInstrumental(vid, g.ctx).then((buffer) => {
+      if (gen !== stemGeneration) return;
+      const latest = usePlayer.getState();
+      if (!latest.dsp.karaokeEnabled || latest.nowPlaying?.videoId !== vid) return;
+      if (buffer) {
+        attachStemToAudio(g, buffer, vid);
+      } else {
+        usePlayer.setState({ karaokeStatus: 'idle' });
+      }
+    });
   });
 }
 
@@ -471,6 +603,7 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   deck: 0,
   automixState: null,
   mixing: false,
+  karaokeStatus: 'idle',
 
   playTracks(tracks, startIndex, source) {
     if (!tracks.length) return;
@@ -723,6 +856,17 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     await startAt(index, { startSec: pos });
   },
 }));
+
+usePlayer.subscribe((state, prev) => {
+  if (state.nowPlaying?.videoId !== prev.nowPlaying?.videoId || state.deck !== prev.deck) {
+    if (stemActiveVideoId && stemActiveVideoId !== state.nowPlaying?.videoId) {
+      stopKaraokeStem(true);
+    }
+    if (state.dsp.karaokeEnabled && state.nowPlaying?.videoId) {
+      syncDsp();
+    }
+  }
+});
 
 // For browser-driven tests, next to __bcAudio.
 if (import.meta.env.DEV) {
