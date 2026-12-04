@@ -41,15 +41,13 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
-import kotlin.math.PI
-import kotlin.math.sin
-import kotlin.math.cos
-import kotlin.math.abs
-import kotlin.math.max
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.MixBlend
 import kotlinx.coroutines.delay
@@ -106,6 +104,11 @@ fun ThinSlider(
     inactiveColor: Color = Color.White.copy(alpha = 0.26f),
     /** Halfway between the two track colours: visible against unplayed, invisible under played. */
     markerColor: Color = Color.White.copy(alpha = 0.5f),
+    /**
+     * Colour-dodges the bar into what is behind it, as the player's glyphs
+     * are — see [vibrantChrome]. The colours are then the dodge's ink.
+     */
+    vibrant: Boolean = false,
     waveformBars: Boolean = false,
     trackSeed: Int = 0,
 ) {
@@ -142,6 +145,17 @@ fun ThinSlider(
     // beat; a version swap's crossfade follows the audio engine and fades when it finishes.
     // An Automix blend has its own treatment — the beat pulse — and keeps the fill.
     val sheenVisible = shownLoading || (mixing && mixPulse?.active != true)
+    // The window fades in when it is first known and out when it goes, and
+    // the last one is kept drawn for the fade-out rather than vanishing.
+    var shownWindow by remember { mutableStateOf(transitionWindow) }
+    LaunchedEffect(transitionWindow) {
+        if (transitionWindow != null) shownWindow = transitionWindow
+    }
+    val windowAlpha by animateFloatAsState(
+        targetValue = if (transitionWindow != null) 1f else 0f,
+        animationSpec = tween(durationMillis = WINDOW_FADE_MS, easing = FastOutSlowInEasing),
+        label = "transitionWindowAlpha",
+    )
     val fillFactor by animateFloatAsState(
         targetValue = if (sheenVisible) 0f else 1f,
         animationSpec = tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing),
@@ -184,12 +198,11 @@ fun ThinSlider(
         Canvas(
             Modifier
                 .fillMaxWidth()
-                .height(height),
+                .height(height)
+                .vibrantChrome(vibrant),
         ) {
+            val barHeight = size.height
             val centerY = size.height / 2f
-            val barHeight = height.toPx()
-            val radius = CornerRadius(size.height / 2f)
-
             val cover = if (dragging) 0f else mixPulse?.cover ?: 0f
             val base = value.coerceIn(0f, 1f)
             val fraction = base + (1f - base) * cover
@@ -253,9 +266,9 @@ fun ThinSlider(
                     )
                 }
 
-                transitionWindow?.let { window ->
-                    val from = totalWidth * window.start.coerceIn(0f, 1f)
-                    val to = totalWidth * window.endInclusive.coerceIn(0f, 1f)
+                shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
+                    val from = size.width * window.start.coerceIn(0f, 1f)
+                    val to = size.width * window.endInclusive.coerceIn(0f, 1f)
                     if (to > from) {
                         for (i in 0 until count) {
                             val bx = startX + i * stride + barWidth / 2f
@@ -275,22 +288,35 @@ fun ThinSlider(
                     }
                 }
             } else {
-                // Classic smooth bar design (Used for volume slider & standard sliders)
+                val radius = CornerRadius(size.height / 2f)
                 drawRoundRect(color = inactiveColor, cornerRadius = radius)
-
-                transitionWindow?.let { window ->
+                shownWindow?.takeIf { windowAlpha > 0f }?.let { window ->
                     val from = size.width * window.start.coerceIn(0f, 1f)
                     val to = size.width * window.endInclusive.coerceIn(0f, 1f)
-                    if (to > from) {
+                    val span = to - from
+                    if (span > 0f) {
+                        val feather = (span * WINDOW_FEATHER_SHARE)
+                            .coerceIn(WINDOW_FEATHER_MIN.toPx(), WINDOW_FEATHER_MAX.toPx())
+                            .coerceAtMost(span / 2f)
+                        val f = feather / span
+                        val full = markerColor.alpha * windowAlpha
+                        val ramp = (0..WINDOW_FEATHER_STEPS).map { step ->
+                            val t = step / WINDOW_FEATHER_STEPS.toFloat()
+                            t to markerColor.copy(alpha = full * t * t * (3f - 2f * t))
+                        }
+                        val stops = ramp.map { (t, c) -> f * t to c } +
+                            ramp.reversed().map { (t, c) -> 1f - f * t to c }
                         drawRoundRect(
-                            color = markerColor,
-                            topLeft = Offset(from, 0f),
-                            size = Size(to - from, size.height),
+                            brush = Brush.horizontalGradient(
+                                colorStops = stops.toTypedArray(),
+                                startX = from,
+                                endX = to,
+                            ),
+                            size = size,
                             cornerRadius = radius,
                         )
                     }
                 }
-
                 if (filled > 0f) {
                     val alpha = if (dragging) activeColor.alpha else mixPulse?.alpha(activeColor.alpha) ?: activeColor.alpha
                     drawRoundRect(
@@ -321,12 +347,28 @@ fun ThinSlider(
                 ),
             exit = fadeOut(tween(durationMillis = MORPH_MS, easing = FastOutSlowInEasing)),
         ) {
-            MixSheen(height = height, color = activeColor)
+            // Outside the dodge, so in plain white rather than its grey ink.
+            MixSheen(height = height, color = if (vibrant) Color.White.copy(alpha = 0.92f) else activeColor)
         }
     }
 }
 
 private const val SHEEN_BAND_FRACTION = 0.34f
+
+/** Share of the Automix window each feathered end takes, before the limits below. */
+private const val WINDOW_FEATHER_SHARE = 0.4f
+
+/** Shortest feather, so a narrow window still dissolves rather than ends. */
+private val WINDOW_FEATHER_MIN = 6.dp
+
+/** Longest feather, so a long blend still reads as a stretch rather than a smudge. */
+private val WINDOW_FEATHER_MAX = 40.dp
+
+/** Gradient stops per feather; enough that the smoothstep has no visible facets. */
+private const val WINDOW_FEATHER_STEPS = 6
+
+/** How long the Automix window takes to fade in or out. */
+private const val WINDOW_FADE_MS = 500
 
 /**
  * One beat clock for everything that pulses with an Automix blend — the seek bar's fill and

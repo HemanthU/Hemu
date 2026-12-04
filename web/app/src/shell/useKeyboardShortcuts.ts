@@ -25,7 +25,7 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
 }
 
 /**
- * The web player's shortcuts, which BitChord matches (report §8): Space
+ * The web player's shortcuts, which Hemu matches (report §8): Space
  * play/pause; ⌘/Ctrl+→ / ← next/previous; ⌘/Ctrl+↑ / ↓ volume; ⌘/Ctrl+F or
  * "/" focuses search; Esc closes the full-screen player, else the side panel.
  */
@@ -52,6 +52,20 @@ export function useKeyboardShortcuts() {
       if (event.key === '/' && !command) {
         event.preventDefault();
         return focusSearch(navigate);
+      }
+      if ((event.key === '[' || event.key === '<') && !command) {
+        event.preventDefault();
+        const nextRate = Math.max(0.25, Math.round((player.playbackRate - 0.25) * 100) / 100);
+        return player.setPlaybackRate(nextRate);
+      }
+      if ((event.key === ']' || event.key === '>') && !command) {
+        event.preventDefault();
+        const nextRate = Math.min(3.0, Math.round((player.playbackRate + 0.25) * 100) / 100);
+        return player.setPlaybackRate(nextRate);
+      }
+      if (event.key === '\\' && !command) {
+        event.preventDefault();
+        return player.setPlaybackRate(1.0);
       }
       if (event.key === 'Escape') {
         const ui = useUi.getState();

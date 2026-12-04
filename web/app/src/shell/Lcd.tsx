@@ -1,5 +1,5 @@
 import { Maximize2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { LogoMark } from '@/components/icons/LogoMark';
 import { ExplicitBadge } from '@/components/music/ExplicitBadge';
@@ -9,11 +9,12 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { artistCredits, creditSegments } from '@/lib/artistCredits';
 import { sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/data/music/types';
-import { usePlayer } from '@/state/player';
+import { getAudio, getPlayhead, usePlayer, type NowPlaying } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { albumPageFor, artistPageFor } from './nowPlayingLinks';
-import { useScrubber } from './useScrubber';
+import { MixWindowHighlight } from './NerdStats';
+import { clock, useScrubber } from './useScrubber';
 
 // The title and each artist: plain until hovered, then underlined on their own.
 export const pageLink = 'cursor-pointer text-start hover:underline focus-visible:underline aria-busy:cursor-progress';
@@ -91,6 +92,98 @@ export function Credits({
 // As wide as the name, so only the name opens the album.
 const titleClass = 'min-w-0 max-w-full self-start truncate type-body-emphasized';
 
+function QualityBadge({ nowPlaying }: { nowPlaying: NowPlaying }) {
+  const stream = nowPlaying.stream;
+  const label = stream?.codec
+    ? `${stream.codec.toUpperCase()}${stream.bitrateKbps ? ` · ${Math.round(stream.bitrateKbps)}k` : ''}`
+    : 'HQ';
+
+  return (
+    <span
+      className="inline-flex flex-none items-center rounded-[3px] bg-white/10 px-1 py-0.5 type-[600_9px/10px] tracking-wider text-secondary uppercase select-none"
+      title={nowPlaying.streamInfo ?? undefined}
+    >
+      {label}
+    </span>
+  );
+}
+
+function SpeedBadge() {
+  const playbackRate = usePlayer((s) => s.playbackRate);
+  const setPlaybackRate = usePlayer((s) => s.setPlaybackRate);
+  if (playbackRate === 1.0) return null;
+
+  const cycleSpeed = () => {
+    const speeds = [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+    const currentIndex = speeds.indexOf(playbackRate);
+    const nextSpeed = currentIndex !== -1 ? speeds[(currentIndex + 1) % speeds.length]! : 1.0;
+    setPlaybackRate(nextSpeed);
+  };
+
+  return (
+    <button
+      onClick={cycleSpeed}
+      className="inline-flex flex-none items-center rounded-[3px] bg-accent/20 text-accent border border-accent/30 px-1 py-0.5 type-[600_9px/10px] tracking-wider uppercase select-none hover:bg-accent/30 transition-colors cursor-pointer"
+      title={`Playback speed: ${playbackRate}x (click to change or press [ / ] )`}
+    >
+      {playbackRate}x
+    </button>
+  );
+}
+
+function LcdTime() {
+  const ref = useRef<HTMLSpanElement>(null);
+  const durationSec = usePlayer((s) => s.nowPlaying?.durationSec ?? 0);
+  const status = usePlayer((s) => s.status);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+
+    let frame = 0;
+    const update = () => {
+      const audio = getAudio();
+      const head = getPlayhead();
+      const current = head?.sec ?? audio?.currentTime ?? 0;
+      const duration = (audio && Number.isFinite(audio.duration) && audio.duration > 0)
+        ? audio.duration
+        : durationSec;
+      el.textContent = `${clock(current)} / ${clock(duration)}`;
+      if (status === 'playing' || status === 'buffering') {
+        frame = requestAnimationFrame(update);
+      }
+    };
+
+    update();
+    const audio = getAudio();
+    if (audio) {
+      audio.addEventListener('timeupdate', update);
+      audio.addEventListener('seeked', update);
+      audio.addEventListener('play', update);
+      audio.addEventListener('pause', update);
+    }
+
+    return () => {
+      cancelAnimationFrame(frame);
+      if (audio) {
+        audio.removeEventListener('timeupdate', update);
+        audio.removeEventListener('seeked', update);
+        audio.removeEventListener('play', update);
+        audio.removeEventListener('pause', update);
+      }
+    };
+  }, [durationSec, status]);
+
+  return (
+    <span
+      ref={ref}
+      className="ml-auto pl-1.5 flex-none type-[500_10px/12px] tabular-nums text-tertiary select-none tracking-tight"
+    >
+      0:00 / {clock(durationSec)}
+    </span>
+  );
+}
+
 /** The now-playing tile inside the pill (report §1, "LCD"). */
 export function Lcd() {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
@@ -151,7 +244,7 @@ export function Lcd() {
       <div className="flex min-w-0 flex-col transition-[filter,opacity] group-has-[[data-scrubber]:hover]/lcd:opacity-30 group-has-[[data-scrubber]:hover]/lcd:blur-[3px] group-has-[[data-dragging]]/lcd:opacity-30 group-has-[[data-dragging]]/lcd:blur-[3px]">
         {title ? (
           // The song's name opens its album; an explicit song carries the E after it.
-          <div className="flex min-w-0 items-center">
+          <div className="flex min-w-0 items-center gap-1.5">
             <PageLink
               className={`${titleClass} ${pageLink}`}
               href={albumHref(album?.id ?? null)}
@@ -160,6 +253,9 @@ export function Lcd() {
               {title}
             </PageLink>
             {track?.explicit && <ExplicitBadge size={11} />}
+            <QualityBadge nowPlaying={nowPlaying} />
+            <SpeedBadge />
+            <LcdTime />
           </div>
         ) : (
           <span className={titleClass}>{status === 'loading' ? 'Loading…' : ''}</span>
@@ -201,7 +297,8 @@ function Progress() {
         className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
         aria-hidden="true"
       >
-        <div ref={bar} className="size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
+        <MixWindowHighlight />
+        <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
       </div>
     </div>
   );

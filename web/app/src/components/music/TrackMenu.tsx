@@ -1,6 +1,6 @@
-import { ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star } from 'lucide-react';
-import { useCallback, useState } from 'react';
-import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
   useAddToPlaylist,
   useLikeStatus,
@@ -82,7 +82,8 @@ function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void 
   if (view === 'playlists') {
     return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
   }
-  const { playNext, addToQueue } = usePlayer.getState();
+  const { playNext, addToQueue, switchCurrentStream, nowPlaying } = usePlayer.getState();
+  const isCurrent = nowPlaying?.videoId === track.videoId;
   return (
     <>
       <MenuItem icon={<ListStart size={15} />} onSelect={() => (onClose(), playNext([track]))}>
@@ -91,6 +92,21 @@ function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void 
       <MenuItem icon={<ListEnd size={15} />} onSelect={() => (onClose(), addToQueue([track]))}>
         Add to Queue
       </MenuItem>
+      {isCurrent && (
+        <MenuItem
+          icon={<ArrowLeftRight size={15} />}
+          onSelect={() => {
+            onClose();
+            const raw = window.prompt('Enter replacement YouTube Video ID or URL:', track.videoId);
+            if (!raw) return;
+            const match = /(?:v=|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(raw.trim());
+            const id = match?.[1] ?? raw.trim();
+            if (id && id !== track.videoId) void switchCurrentStream(id);
+          }}
+        >
+          Switch Stream (Video ID)
+        </MenuItem>
+      )}
       {signedIn && <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} />}
     </>
   );
@@ -100,9 +116,24 @@ function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void 
  * The ⋯ button at the end of a track row (report §14): Play Next and Add to
  * Queue for everyone; Favorite and Add to Playlist signed in.
  */
-export function TrackMenu({ track, className }: { track: Track; className?: string }) {
+export function TrackMenu({
+  track,
+  className,
+  placement,
+  onOpenChange,
+}: {
+  track: Track;
+  className?: string;
+  /** Where the menu opens from the button; the player's sit at the bottom of the window. */
+  placement?: MenuPlacement;
+  /** Told when the menu opens and closes; most mounts don't need to know. */
+  onOpenChange?: (open: boolean) => void;
+}) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
+  useEffect(() => {
+    onOpenChange?.(anchor !== null);
+  }, [anchor, onOpenChange]);
   return (
     <>
       <button
@@ -120,7 +151,7 @@ export function TrackMenu({ track, className }: { track: Track; className?: stri
         <MoreHorizontal size={18} strokeWidth={2} />
       </button>
       {anchor && (
-        <Menu anchor={anchor} onClose={close} label={track.title}>
+        <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
           <TrackMenuItems track={track} onClose={close} />
         </Menu>
       )}

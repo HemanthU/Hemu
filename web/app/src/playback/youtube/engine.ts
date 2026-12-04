@@ -4,6 +4,7 @@ import shaka from 'shaka-player/dist/shaka-player.compiled';
 import { Constants, Utils, YT, type Innertube } from 'youtubei.js/web';
 import { timed, trackLog } from '../trackLog';
 import { botguard } from './botguard';
+import { getBridge } from '@/extension/bridge';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
 import { getInnertube, getSignedInnertube } from './innertube';
 import {
@@ -29,7 +30,21 @@ export interface LoadedTrack {
   client: PlayerClientName;
   /** The audio format actually selected, e.g. "251 opus 140kbps". */
   format: string;
+  /** The same, field by field, for stats for nerds. */
+  stream: StreamStats;
   loudnessDb: number | null;
+}
+
+/** What stats for nerds shows about the audio stream (the phone's NerdStats.Snapshot). */
+export interface StreamStats {
+  /** "Opus", "AAC". */
+  codec: string | null;
+  itag: string | null;
+  bitrateKbps: number | null;
+  sampleRateHz: number | null;
+  channels: number | null;
+  /** "direct" (googlevideo URLs, by range) or "SABR". */
+  mode: 'direct' | 'SABR';
 }
 
 /** A music video's picture: a video-only DASH manifest over the same response's direct URLs. */
@@ -38,6 +53,8 @@ export interface VideoStream {
   manifest: string;
   /** Width over height of the largest rendition, e.g. 16/9. */
   aspect: number;
+  /** Every height the response offers, largest first: what the quality switcher lists. */
+  heights: number[];
 }
 
 /**
@@ -51,10 +68,10 @@ export class SupersededError extends Error {
 }
 
 /** How long to wait before re-asking after the server sent no media (its backoffs measured 0-2s). */
-const RETRY_STREAMING_SECONDS = 2;
+const RETRY_STREAMING_SECONDS = 1;
 
 /** Waiting longer than this for the first audio means the client's stream isn't going to start. */
-const FIRST_AUDIO_TIMEOUT_MS = 15_000;
+const FIRST_AUDIO_TIMEOUT_MS = 10_000;
 
 /**
  * YouTube playback in the browser (prompt §5.2): a player request through
@@ -112,10 +129,13 @@ export class YouTubeEngine {
       // the body built at 0.4s). With no Shaka-level retries, the failure
       // callback restarts streaming instead, which builds a fresh request.
       streaming: {
-        bufferingGoal: 120,
-        rebufferingGoal: 0.01,
-        bufferBehind: 300,
-        retryParameters: { maxAttempts: 1, baseDelay: 1000, backoffFactor: 1, fuzzFactor: 0.5, timeout: 30_000 },
+        bufferingGoal: 60,
+        rebufferingGoal: 2,
+        bufferBehind: 90,
+        stallEnabled: true,
+        stallThreshold: 1,
+        stallSkip: 0.1,
+        retryParameters: { maxAttempts: 4, baseDelay: 400, backoffFactor: 1.5, fuzzFactor: 0.5, timeout: 20_000 },
         // A refusal is handled by moving to the next client (onShakaError);
         // retrying it would only collect more 403s.
         failureCallback: (error: shaka.util.Error) => {
@@ -124,6 +144,14 @@ export class YouTubeEngine {
       },
     });
     await player.attach(this.audio);
+    player.getNetworkingEngine()?.registerRequestFilter((_type, request) => {
+      if (getBridge()?.transport !== 'local') return;
+      request.uris = request.uris.map((u) =>
+        u.startsWith('https://') && (u.includes('youtube.com') || u.includes('googlevideo.com'))
+          ? `/_proxy?url=${encodeURIComponent(u)}`
+          : u,
+      );
+    });
     player.addEventListener('error', (event) => this.onShakaError((event as unknown as { detail: shaka.util.Error }).detail));
     this.player = player;
     return player;
@@ -222,7 +250,8 @@ export class YouTubeEngine {
       player.load(`data:application/dash+xml;base64,${btoa(manifest)}`, startSec, 'application/dash+xml'),
     );
     this.checkCurrent(generation);
-    const format = `${this.selectAudio(player)} ${mode}`;
+    const selected = this.selectAudio(player);
+    const format = `${selected.label} ${mode}`;
     if (direct) this.direct = resolved;
 
     if (autoplay) {
@@ -235,6 +264,9 @@ export class YouTubeEngine {
       });
     }
     await this.firstAudio(generation);
+    if (autoplay && this.audio.paused) {
+      await this.audio.play().catch(() => {});
+    }
 
     const basic = info.basic_info;
     return {
@@ -247,6 +279,7 @@ export class YouTubeEngine {
         .sort((a, b) => b.width - a.width),
       client,
       format,
+      stream: { ...selected.stats, mode },
       loudnessDb: info.player_config?.audio_config?.loudness_db ?? null,
     };
   }
@@ -286,8 +319,14 @@ export class YouTubeEngine {
    * renditions from the same response, as a DASH manifest for a second,
    * muted player. Null for a song (YouTube's square art track), for a track
    * that streams over SABR, and while nothing is loaded.
+   *
+   * [height] keeps only the renditions of that height, which is how a picked
+   * quality is held: Shaka would otherwise drop every codec but the preferred
+   * one (StreamUtils.chooseCodecsAndFilterManifest), and YouTube's H.264
+   * ladder stops at 1080p, so 1440p and 2160p are only reachable with the
+   * manifest cut down to them.
    */
-  async videoStream(): Promise<VideoStream | null> {
+  async videoStream(height: number | null = null): Promise<VideoStream | null> {
     const resolved = this.direct;
     if (!resolved) return null;
     const { videoId, client, info } = resolved;
@@ -296,17 +335,19 @@ export class YouTubeEngine {
     );
     const largest = pictures.sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
     if (!largest || largest.width! / largest.height! < MIN_VIDEO_ASPECT) return null;
+    const heights = [...new Set(pictures.map((f) => f.height!))].sort((a, b) => b - a);
+    const wanted = height !== null && heights.includes(height) ? height : null;
     const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
     const manifest = await info.toDash({
       // YouTube.js drops the formats this returns true for.
-      format_filter: (format) => !format.has_video || format.has_audio,
+      format_filter: (format) => !format.has_video || format.has_audio || (wanted !== null && format.height !== wanted),
       url_transformer: (url) => {
         if (pot) url.searchParams.set('pot', pot);
         return url;
       },
       manifest_options: { include_thumbnails: false },
     });
-    return { videoId, manifest, aspect: largest.width! / largest.height! };
+    return { videoId, manifest, aspect: largest.width! / largest.height!, heights };
   }
 
   /** The SABR session: googlevideo's adapter in front of Shaka (Kira, googlevideo's example). */
@@ -365,8 +406,15 @@ export class YouTubeEngine {
   }
 
   /** Picks Opus 251 (else AAC 140): the preferred codec's highest bitrate, avoiding DRC renditions. */
-  private selectAudio(player: shaka.Player): string {
+  private selectAudio(player: shaka.Player): { label: string; stats: Omit<StreamStats, 'mode'> } {
     const tracks = player.getVariantTracks().filter((t) => !/drc/i.test(t.originalAudioId ?? ''));
+    const statsOf = (t: shaka.extern.Track) => ({
+      codec: codecName(t.audioCodec),
+      itag: (t.originalAudioId ?? '').split('-')[0] || null,
+      bitrateKbps: Math.round((t.audioBandwidth ?? t.bandwidth) / 1000) || null,
+      sampleRateHz: t.audioSamplingRate,
+      channels: t.channelsCount,
+    });
     for (const codec of this.preferredCodecs) {
       const best = tracks
         .filter((t) => t.audioCodec?.startsWith(codec))
@@ -374,11 +422,13 @@ export class YouTubeEngine {
       if (best) {
         if (!best.active) player.selectVariantTrack(best, true);
         const itag = (best.originalAudioId ?? '').split('-')[0];
-        return `${itag} ${codec} ${Math.round((best.audioBandwidth ?? best.bandwidth) / 1000)}kbps`;
+        return { label: `${itag} ${codec} ${Math.round((best.audioBandwidth ?? best.bandwidth) / 1000)}kbps`, stats: statsOf(best) };
       }
     }
     const active = player.getVariantTracks().find((t) => t.active);
-    return active ? `${active.originalAudioId} ${active.audioCodec}` : 'unknown';
+    return active
+      ? { label: `${active.originalAudioId} ${active.audioCodec}`, stats: statsOf(active) }
+      : { label: 'unknown', stats: { codec: null, itag: null, bitrateKbps: null, sampleRateHz: null, channels: null } };
   }
 
   /** Resolves once the element has data to play, or rejects after the timeout. */
@@ -437,6 +487,16 @@ export class YouTubeEngine {
     this.adapter?.dispose();
     this.adapter = null;
   }
+}
+
+/** The codec under its usual name rather than its RFC 6381 string (the phone's codecLabel). */
+function codecName(codec: string | null): string | null {
+  if (!codec) return null;
+  if (codec.startsWith('opus')) return 'Opus';
+  if (codec.startsWith('mp4a')) return 'AAC';
+  if (codec.startsWith('ec-3')) return 'E-AC-3';
+  if (codec.startsWith('ac-3')) return 'AC-3';
+  return codec.toUpperCase();
 }
 
 /** Whether the response carries audio URLs to fetch directly (VISIONOS does; the web clients only offer SABR). */

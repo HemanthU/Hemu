@@ -1,10 +1,13 @@
+import { ListStart } from 'lucide-react';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { PlayIcon } from '@/components/icons/Transport';
 import type { MusicItem } from '@/data/music/types';
+import { usePlayer } from '@/state/player';
 import { Artwork } from './Artwork';
 import { ExplicitBadge } from './ExplicitBadge';
 import { artistHref, hrefFor } from './links';
-import { playTrack } from './play';
+import { playTrack, toTrack } from './play';
+import { TrackMenu } from './TrackMenu';
 
 const isPlayable = (item: MusicItem) => item.kind === 'song' || item.kind === 'video';
 
@@ -56,6 +59,23 @@ function PlayPlatter({ item }: { item: MusicItem }) {
   );
 }
 
+function PlayNextPlatter({ item }: { item: MusicItem }) {
+  return (
+    <button
+      className="pointer-events-auto absolute bottom-2.5 right-2.5 grid size-[30px] place-items-center rounded-full bg-thin-material text-white [backdrop-filter:saturate(180%)_blur(60px)] hover:bg-key-bg"
+      aria-label={`Play ${item.title} next`}
+      title="Play Next"
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        usePlayer.getState().playNext([toTrack(item)]);
+      }}
+    >
+      <ListStart size={14} />
+    </button>
+  );
+}
+
 /** The artwork with its hover scrim, linking to the item or playing it. */
 function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number; aspect: number }) {
   const href = hrefFor(item);
@@ -68,7 +88,23 @@ function LockupArtwork({ item, width, aspect }: { item: MusicItem; width: number
         <button className={overlayLink} aria-label={`Play ${item.title}`} onClick={() => playTrack(item)} />
       )}
       {/* Hover scrim and platter (report §2: --lockupHoverBGColor, opacity .1s ease-in). */}
-      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-within/art:opacity-100 group-hover/art:opacity-100">{isPlayable(item) && <PlayPlatter item={item} />}</div>
+      <div className="pointer-events-none absolute inset-0 z-2 rounded-[inherit] bg-lockup-hover opacity-0 transition-opacity duration-100 ease-in group-focus-visible/art:opacity-100 group-hover/art:opacity-100">
+        {isPlayable(item) && (
+          <>
+            <PlayPlatter item={item} />
+            <PlayNextPlatter item={item} />
+          </>
+        )}
+      </div>
+      {/* The track menu (report §14) for playable items: top-right, the
+          platter's counterpart in the same glass, revealed with the scrim
+          and held visible while its menu is open. */}
+      {isPlayable(item) && (
+        <TrackMenu
+          track={toTrack(item)}
+          className="absolute top-2 right-2 z-3 grid size-7 place-items-center rounded-full bg-thin-material text-white opacity-0 transition-opacity duration-100 ease-in [backdrop-filter:saturate(180%)_blur(60px)] group-hover/art:opacity-100 focus-visible:opacity-100 hover:bg-key-bg data-open:opacity-100"
+        />
+      )}
     </div>
   );
 }
@@ -124,32 +160,39 @@ export function CircleLockup({ item, width = 160 }: { item: MusicItem; width?: n
   );
 }
 
-/** A song row inside a shelf (report §2, track lockup): 40px art, title, byline. */
+/** A song row inside a shelf (report §2, track lockup): 48px art, larger title, byline and hover menu. */
 export function TrackLockup({ item, onPlay }: { item: MusicItem; onPlay?: () => void }) {
   const play = onPlay ?? (() => playTrack(item));
   return (
-    // 52px art column (40 + 12 gap), content; 55px tall.
-    <div className="group/track grid h-[55px] grid-cols-[40px_minmax(0,1fr)] items-center gap-x-3 py-[7.5px] pr-3.5 pl-0">
-      <button className="group/art relative w-10 rounded-artwork-sm" aria-label={`Play ${item.title}`} onClick={play}>
-        <Artwork src={item.thumbnail} displayWidth={40} radius="var(--radius-artwork-small)" />
+    <div className="group/track relative grid h-[64px] grid-cols-[48px_minmax(0,1fr)_auto] items-center gap-x-3.5 rounded-[10px] p-2 pr-3 transition-colors hover:bg-white/[0.06]">
+      <button className="group/art relative size-12 flex-none overflow-hidden rounded-[8px] shadow-sm" aria-label={`Play ${item.title}`} onClick={play}>
+        <Artwork src={item.thumbnail} displayWidth={48} radius="8px" />
         <span
-          className="absolute inset-0 grid place-items-center rounded-[inherit] bg-lockup-hover text-white opacity-0 transition-opacity duration-100 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
+          className="absolute inset-0 grid place-items-center rounded-[inherit] bg-black/50 text-white opacity-0 backdrop-blur-[2px] transition-opacity duration-150 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
           aria-hidden="true"
         >
-          <PlayIcon size={16} />
+          <PlayIcon size={18} />
         </span>
       </button>
-      <div className="flex min-w-0 flex-col gap-px px-1">
-        <div className="flex min-w-0 items-center type-body">
-          <button className="min-w-0 truncate text-left" onClick={play}>
+      <div className="flex min-w-0 flex-col justify-center gap-0.5 px-0.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <button className="min-w-0 truncate text-left type-[600_14.5px/18px] text-primary hover:underline transition-colors tracking-tight" onClick={play}>
             {item.title}
           </button>
-          {item.explicit && <ExplicitBadge />}
+          {item.explicit && <ExplicitBadge size={11} />}
         </div>
-        <div className="truncate type-callout text-secondary">
+        <div className="truncate type-[400_13px/16px] text-secondary">
           <Byline item={item} />
         </div>
       </div>
+      {/* The track row's ⋯ (report §14), at the card's end: revealed on hover
+          or focus, and held visible while its menu is open. */}
+      {isPlayable(item) && (
+        <TrackMenu
+          track={toTrack(item)}
+          className="grid size-8 place-items-center rounded-full text-secondary hover:text-primary hover:bg-white/10 opacity-0 transition-all duration-150 ease-in group-hover/track:opacity-100 focus-visible:opacity-100 data-open:opacity-100"
+        />
+      )}
     </div>
   );
 }
