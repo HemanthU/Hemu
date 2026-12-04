@@ -1,4 +1,4 @@
-import { Maximize, Mic2, Minimize, X } from 'lucide-react';
+import { Maximize, Minimize, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -85,9 +85,6 @@ const skip = `${transportButton} size-12 text-primary`;
 function Transport() {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
-  const karaokeStatus = usePlayer((s) => s.karaokeStatus);
-  const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
@@ -152,9 +149,6 @@ export function FullScreenPlayer() {
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
-  const karaokeStatus = usePlayer((s) => s.karaokeStatus);
-  const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const setFullScreen = useUi((s) => s.setFullScreen);
   const videoAvailable = useHasVideo(nowPlaying?.videoId);
@@ -379,26 +373,6 @@ export function FullScreenPlayer() {
               />
             )}
             {video && !theater && <VideoSurface className="absolute inset-0" />}
-            <button
-              type="button"
-              className={`absolute right-3 bottom-3 z-2 grid size-9 place-items-center rounded-[10px] backdrop-blur-md transition-[opacity,background-color,color,transform] duration-200 ${
-                karaokeEnabled
-                  ? 'bg-key text-white shadow-[0_0_16px_rgba(250,45,72,0.5)]'
-                  : 'bg-black/45 text-white/85 hover:bg-black/65 hover:text-white'
-              }${hidden}`}
-              aria-pressed={karaokeEnabled}
-              aria-label="Karaoke Mode (AI Vocal Removal)"
-              title={
-                karaokeStatus === 'separating'
-                  ? 'Karaoke: Separating vocals with AI…'
-                  : karaokeStatus === 'ai-active'
-                    ? 'Karaoke: AI Instrumental active'
-                    : 'Karaoke Mode (AI Vocal Removal)'
-              }
-              onClick={() => setDsp({ karaokeEnabled: !karaokeEnabled })}
-            >
-              <Mic2 size={16} className={karaokeStatus === 'separating' ? 'animate-pulse' : undefined} />
-            </button>
           </div>
 
           <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
