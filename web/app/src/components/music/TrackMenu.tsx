@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, Video } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -76,7 +76,21 @@ function AccountItems({ track, onClose, onPlaylists }: { track: Track; onClose: 
   );
 }
 
-function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void }) {
+export interface TrackVideoAction {
+  available: boolean;
+  active: boolean;
+  onToggle: () => void;
+}
+
+function TrackMenuItems({
+  track,
+  onClose,
+  videoAction,
+}: {
+  track: Track;
+  onClose: () => void;
+  videoAction?: TrackVideoAction;
+}) {
   const [view, setView] = useState<'main' | 'playlists'>('main');
   const signedIn = useSignedIn();
   if (view === 'playlists') {
@@ -86,6 +100,25 @@ function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void 
   const isCurrent = nowPlaying?.videoId === track.videoId;
   return (
     <>
+      {videoAction && (
+        <>
+          <MenuItem
+            icon={<Video size={15} />}
+            disabled={!videoAction.available}
+            onSelect={() => {
+              videoAction.onToggle();
+              onClose();
+            }}
+          >
+            {!videoAction.available
+              ? 'Video Unavailable'
+              : videoAction.active
+                ? 'Hide Music Video'
+                : 'Switch to Music Video'}
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      )}
       <MenuItem icon={<ListStart size={15} />} onSelect={() => (onClose(), playNext([track]))}>
         Play Next
       </MenuItem>
@@ -121,6 +154,7 @@ export function TrackMenu({
   className,
   placement,
   onOpenChange,
+  videoAction,
 }: {
   track: Track;
   className?: string;
@@ -128,6 +162,7 @@ export function TrackMenu({
   placement?: MenuPlacement;
   /** Told when the menu opens and closes; most mounts don't need to know. */
   onOpenChange?: (open: boolean) => void;
+  videoAction?: TrackVideoAction;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
@@ -152,7 +187,7 @@ export function TrackMenu({
       </button>
       {anchor && (
         <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
-          <TrackMenuItems track={track} onClose={close} />
+          <TrackMenuItems track={track} onClose={close} videoAction={videoAction} />
         </Menu>
       )}
     </>

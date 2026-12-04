@@ -1,4 +1,4 @@
-import { Maximize, Minimize, X } from 'lucide-react';
+import { Maximize, Mic2, Minimize, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -84,6 +84,8 @@ const skip = `${transportButton} size-12 text-primary`;
 function Transport() {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
+  const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
+  const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
@@ -148,9 +150,13 @@ export function FullScreenPlayer() {
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
+  const karaokeEnabled = usePlayer((s) => Boolean(s.dsp.karaokeEnabled));
+  const setDsp = usePlayer((s) => s.setDsp);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const setFullScreen = useUi((s) => s.setFullScreen);
-  const video = useHasVideo(nowPlaying?.videoId);
+  const videoAvailable = useHasVideo(nowPlaying?.videoId);
+  const [showVideo, setShowVideo] = useState(true);
+  const video = videoAvailable && showVideo;
   // The right-hand column: the lyrics, Up Next, or nothing. Lyrics toggle bottom left, Up Next bottom right.
   // A music video opens on its own, without the lyrics.
   const [panel, setPanel] = useState<'lyrics' | 'queue' | null>(() =>
@@ -331,6 +337,20 @@ export function FullScreenPlayer() {
               />
             )}
             {video && !theater && <VideoSurface className="absolute inset-0" />}
+            <button
+              type="button"
+              className={`absolute right-3 bottom-3 z-2 grid size-9 place-items-center rounded-[10px] backdrop-blur-md transition-[opacity,background-color,color,transform] duration-200 ${
+                karaokeEnabled
+                  ? 'bg-key text-white shadow-[0_0_16px_rgba(250,45,72,0.5)]'
+                  : 'bg-black/45 text-white/85 hover:bg-black/65 hover:text-white'
+              }${hidden}`}
+              aria-pressed={karaokeEnabled}
+              aria-label="Karaoke Mode (Reduce Lead Vocals)"
+              title="Karaoke Mode (Reduce Lead Vocals)"
+              onClick={() => setDsp({ karaokeEnabled: !karaokeEnabled })}
+            >
+              <Mic2 size={16} />
+            </button>
           </div>
 
           <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
@@ -371,6 +391,11 @@ export function FullScreenPlayer() {
                 track={track}
                 className="grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary"
                 placement="above-end"
+                videoAction={{
+                  available: videoAvailable,
+                  active: showVideo,
+                  onToggle: () => setShowVideo((v) => !v),
+                }}
               />
             )}
           </div>
