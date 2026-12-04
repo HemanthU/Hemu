@@ -668,6 +668,111 @@ private fun ConnectLaptopDialogHost(
     }
 }
 
+private data class PortraitSettingsState(
+    val showHeader: Boolean,
+    val showBackground: Boolean,
+    val opacity: Float,
+    val alignmentX: Float,
+    val model: Any?,
+)
+
+@Composable
+private fun rememberPortraitSettingsState(): PortraitSettingsState {
+    val showHeader = AppSettings.showHeaderPortrait.collectAsStateWithLifecycle().value
+    val showBackground = AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle().value
+    val opacity = AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle().value
+    val alignmentX = AppSettings.portraitAlignmentX.collectAsStateWithLifecycle().value
+    val customPath = AppSettings.customPortraitPath.collectAsStateWithLifecycle().value
+    return PortraitSettingsState(
+        showHeader = showHeader,
+        showBackground = showBackground,
+        opacity = opacity,
+        alignmentX = alignmentX,
+        model = customPath?.let { java.io.File(it) },
+    )
+}
+
+@Composable
+private fun rememberSearchRecognizer(viewModel: MainViewModel): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isRecognizing by remember { mutableStateOf(false) }
+    val runShazam: () -> Unit = {
+        isRecognizing = true
+        Toast.makeText(context, "Listening for song…", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            when (val res = com.music.bitchord.recognition.ShazamRecognizer.recordAndIdentify(context)) {
+                is com.music.bitchord.recognition.RecognitionResult.Match -> {
+                    val q = "${res.track.title} ${res.track.artist}".trim()
+                    viewModel.onQueryChange(q)
+                    viewModel.submitSearch()
+                    Toast.makeText(context, "Found: ${res.track.title} — ${res.track.artist}", Toast.LENGTH_SHORT).show()
+                }
+                is com.music.bitchord.recognition.RecognitionResult.NoMatch -> {
+                    Toast.makeText(context, "No matching song found", Toast.LENGTH_SHORT).show()
+                }
+                is com.music.bitchord.recognition.RecognitionResult.Error -> {
+                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            isRecognizing = false
+        }
+    }
+    val micLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) runShazam()
+        else Toast.makeText(context, "Microphone permission denied", Toast.LENGTH_SHORT).show()
+    }
+    val onRecognizeClick: () -> Unit = {
+        if (com.music.bitchord.recognition.ShazamRecognizer.hasMicPermission(context)) {
+            runShazam()
+        } else {
+            micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    return isRecognizing to onRecognizeClick
+}
+
+@Composable
+private fun UpdateAvailableDialogHost(
+    show: Boolean,
+    viewModel: MainViewModel,
+    hazeState: HazeState,
+    onDismiss: () -> Unit,
+) {
+    if (!show) return
+    val update = viewModel.updateAvailable.collectAsStateWithLifecycle().value ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    UpdateAvailableDialog(
+        version = update.version,
+        notes = update.notes,
+        hazeState = hazeState,
+        onDismiss = onDismiss,
+        onDownload = {
+            if (update.apkUrl != null) {
+                scope.launch { AppUpdateChecker.downloadApk(context) }
+            } else {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                onDismiss()
+            }
+        },
+        onCancelDownload = {
+            AppUpdateChecker.cancelDownload()
+        },
+        onInstall = {
+            val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
+            ready?.let { AppUpdateChecker.installApk(context, it.file) }
+        },
+        onOpenReleasePage = {
+            AppUpdateChecker.resetDownload()
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+            onDismiss()
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BitChordApp(
@@ -3723,13 +3828,20 @@ private fun BitChordApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
+                            TAB_HOME -> {
+                                val portrait = rememberPortraitSettingsState()
+                                HomeScreen(
+                                    state = visibleHomeState,
+                                    listState = homeListState,
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
+                                    title = stringResource(R.string.listen_now),
+                                    signedIn = signedIn,
+                                    showHeaderPortrait = portrait.showHeader,
+                                    showBackgroundPortrait = portrait.showBackground,
+                                    backgroundPortraitOpacity = portrait.opacity,
+                                    portraitAlignmentX = portrait.alignmentX,
+                                    portraitModel = portrait.model,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onItemClick = { item, shelfTitle ->
                                     val song = shelfSong(item)
@@ -3783,6 +3895,7 @@ private fun BitChordApp(
                                     }
                                 },
                             )
+                            }
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,
@@ -3827,34 +3940,7 @@ private fun BitChordApp(
                                 contentPadding = listPadding,
                             )
                             TAB_SEARCH -> {
-                                var isRecognizing by remember { mutableStateOf(false) }
-                                val runShazam: () -> Unit = {
-                                    isRecognizing = true
-                                    Toast.makeText(context, "Listening for song…", Toast.LENGTH_SHORT).show()
-                                    scope.launch {
-                                        when (val res = com.music.bitchord.recognition.ShazamRecognizer.recordAndIdentify(context)) {
-                                            is com.music.bitchord.recognition.RecognitionResult.Match -> {
-                                                val q = "${res.track.title} ${res.track.artist}".trim()
-                                                viewModel.onQueryChange(q)
-                                                viewModel.submitSearch()
-                                                Toast.makeText(context, "Found: ${res.track.title} — ${res.track.artist}", Toast.LENGTH_SHORT).show()
-                                            }
-                                            is com.music.bitchord.recognition.RecognitionResult.NoMatch -> {
-                                                Toast.makeText(context, "No matching song found", Toast.LENGTH_SHORT).show()
-                                            }
-                                            is com.music.bitchord.recognition.RecognitionResult.Error -> {
-                                                Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
-                                            }
-                                        }
-                                        isRecognizing = false
-                                    }
-                                }
-                                val micLauncher = rememberLauncherForActivityResult(
-                                    androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-                                ) { granted ->
-                                    if (granted) runShazam()
-                                    else Toast.makeText(context, "Microphone permission denied", Toast.LENGTH_SHORT).show()
-                                }
+                                val (isRecognizing, onRecognizeClick) = rememberSearchRecognizer(viewModel)
                                 SearchScreen(
                                 query = query,
                                 onQueryChange = viewModel::onQueryChange,
@@ -4037,13 +4123,7 @@ private fun BitChordApp(
                                         },
                                     )
                                 },
-                                onRecognizeClick = {
-                                    if (com.music.bitchord.recognition.ShazamRecognizer.hasMicPermission(context)) {
-                                        runShazam()
-                                    } else {
-                                        micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
-                                    }
-                                },
+                                onRecognizeClick = onRecognizeClick,
                                 isRecognizing = isRecognizing,
                             )
                             }
@@ -5978,39 +6058,12 @@ private fun BitChordApp(
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
-            updateNotice?.let { update ->
-                UpdateAvailableDialog(
-                    version = update.version,
-                    notes = update.notes,
-                    hazeState = hazeState,
-                    // A download in progress keeps running behind the closed
-                    // sheet — only the sheet itself goes away. The top bar's
-                    // update icon reopens it onto whatever state it reached.
-                    onDismiss = { showUpdateDialog = false },
-                    onDownload = {
-                        if (update.apkUrl != null) {
-                            scope.launch { AppUpdateChecker.downloadApk(context) }
-                        } else {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                            showUpdateDialog = false
-                        }
-                    },
-                    onCancelDownload = {
-                        AppUpdateChecker.cancelDownload()
-                    },
-                    onInstall = {
-                        val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
-                        ready?.let { AppUpdateChecker.installApk(context, it.file) }
-                    },
-                    onOpenReleasePage = {
-                        AppUpdateChecker.resetDownload()
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                        showUpdateDialog = false
-                    },
-                )
-            }
-        }
+        UpdateAvailableDialogHost(
+            show = showUpdateDialog && onboardingComplete,
+            viewModel = viewModel,
+            hazeState = hazeState,
+            onDismiss = { showUpdateDialog = false },
+        )
 
         if (showLyricsSources) {
             BackHandler { showLyricsSources = false }
