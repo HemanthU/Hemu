@@ -665,7 +665,7 @@ fun SettingsScreen(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/Hemu".takeIf { exportDownloads },
+                    subtitle = "Music/JK".takeIf { exportDownloads },
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
@@ -1983,6 +1983,178 @@ fun SettingsScreen(
                     title = appLanguageTitle,
                     subtitle = stringResource(languageDisplayNameRes(selectedLanguage)),
                     onClick = onAppLanguage,
+                )
+            }
+        }
+
+        var showMediaServers by remember { mutableStateOf(false) }
+        var checkingUpdate by remember { mutableStateOf(false) }
+        val mcpEnabled by AppSettings.mcpServerEnabled.collectAsStateWithLifecycle()
+        val showHeaderPortrait by AppSettings.showHeaderPortrait.collectAsStateWithLifecycle()
+        val showBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
+        val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
+        val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
+        val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
+        val settingsContext = LocalContext.current
+        val settingsScope = rememberCoroutineScope()
+        val portraitPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val dest = java.io.File(settingsContext.filesDir, "custom_portrait_${System.currentTimeMillis()}.jpg")
+                    runCatching {
+                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }.onSuccess {
+                        AppSettings.setCustomPortraitPath(dest.absolutePath)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Portrait photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Could not load selected image", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showMediaServers) {
+            com.music.bitchord.ui.components.MediaServerManagerDialog(onDismiss = { showMediaServers = false })
+        }
+
+        SearchableSettingsGroup(search, header = "Portrait & Personalization [Beta]") {
+            row("Show header portrait [Beta]", "portrait", "photo", "header", "beta") {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = "Show header portrait [Beta]",
+                    subtitle = "Display rounded photo beside the Home title",
+                    trailing = {
+                        IosSwitch(
+                            checked = showHeaderPortrait,
+                            onCheckedChange = AppSettings::setShowHeaderPortrait,
+                        )
+                    },
+                    onClick = { AppSettings.setShowHeaderPortrait(!showHeaderPortrait) },
+                )
+            }
+            row("Show background portrait [Beta]", "portrait", "background", "faded", "beta") {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = "Show background portrait [Beta]",
+                    subtitle = "Subtle faded photo behind the Home screen",
+                    trailing = {
+                        IosSwitch(
+                            checked = showBackgroundPortrait,
+                            onCheckedChange = AppSettings::setShowBackgroundPortrait,
+                        )
+                    },
+                    onClick = { AppSettings.setShowBackgroundPortrait(!showBackgroundPortrait) },
+                )
+            }
+            row("Background opacity [Beta]", "opacity", "fade", "background", "beta") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Background opacity [Beta]", style = MaterialTheme.typography.bodyLarge)
+                        Text("${(bgPortraitOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Slider(
+                        value = bgPortraitOpacity,
+                        onValueChange = AppSettings::setBackgroundPortraitOpacity,
+                        valueRange = 0.05f..0.45f,
+                    )
+                }
+            }
+            row("Portrait alignment [Beta]", "align", "left", "right", "crop", "position", "beta") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Horizontal position [Beta]", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            when {
+                                portraitAlignX < 0.35f -> "Left (${(portraitAlignX * 100).toInt()}%)"
+                                portraitAlignX > 0.65f -> "Right (${(portraitAlignX * 100).toInt()}%)"
+                                else -> "Center (${(portraitAlignX * 100).toInt()}%)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Slider(
+                        value = portraitAlignX,
+                        onValueChange = AppSettings::setPortraitAlignmentX,
+                        valueRange = 0f..1f,
+                    )
+                }
+            }
+            row("Upload custom photo [Beta]", "upload", "photo", "image", "gallery", "beta", divided = false) {
+                SettingsRow(
+                    icon = SfIcons.Add,
+                    title = if (customPortraitPath != null) "Change custom photo [Beta]" else "Upload custom photo [Beta]",
+                    subtitle = if (customPortraitPath != null) "Tap to pick a new photo (long-press or reset below)" else "Pick any photo from your gallery",
+                    onClick = { portraitPicker.launch("image/*") },
+                )
+            }
+            if (customPortraitPath != null) {
+                row("Reset portrait photo", "reset", "default", "photo", divided = false) {
+                    SettingsRow(
+                        icon = SfIcons.DeleteSweep,
+                        title = "Reset to default photo",
+                        subtitle = "Restore original built-in portrait",
+                        onClick = {
+                            AppSettings.setCustomPortraitPath(null)
+                            android.widget.Toast.makeText(settingsContext, "Reset to default portrait", android.widget.Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                }
+            }
+        }
+
+        SearchableSettingsGroup(search, header = "Servers, MCP & Updates") {
+            row("Navidrome & Jellyfin Servers", "navidrome", "jellyfin", "subsonic", "server", "self-hosted") {
+                SettingsRow(
+                    icon = SfIcons.Storage,
+                    title = "Navidrome & Jellyfin Servers",
+                    subtitle = "Connect self-hosted OpenSubsonic or Jellyfin libraries",
+                    onClick = { showMediaServers = true },
+                )
+            }
+            row("MCP Server", "mcp", "ai", "agent", "local", "http", "control") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = "MCP Server (127.0.0.1:47821)",
+                    subtitle = "Allow local AI clients to inspect & control playback",
+                    trailing = {
+                        IosSwitch(
+                            checked = mcpEnabled,
+                            onCheckedChange = AppSettings::setMcpServerEnabled,
+                        )
+                    },
+                    onClick = { AppSettings.setMcpServerEnabled(!mcpEnabled) },
+                )
+            }
+            row("Check for updates", "update", "version", "release", "download", divided = false) {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = if (checkingUpdate) "Checking for updates…" else "Check for updates",
+                    subtitle = "Current version: v${com.music.bitchord.BuildConfig.VERSION_NAME}",
+                    onClick = {
+                        if (!checkingUpdate) {
+                            checkingUpdate = true
+                            settingsScope.launch {
+                                com.music.bitchord.data.AppUpdateChecker.check()
+                                checkingUpdate = false
+                                if (com.music.bitchord.data.AppUpdateChecker.available.value == null) {
+                                    android.widget.Toast.makeText(
+                                        settingsContext,
+                                        "You're up to date (v${com.music.bitchord.BuildConfig.VERSION_NAME})",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
                 )
             }
         }
