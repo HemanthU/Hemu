@@ -169,25 +169,36 @@ export async function findBestMusicVideo(track: {
     ...track.artist.split(/[,&]/).map((a) => normalizeMatchText(a.replace(/\s*-\s*Topic$/i, ''))),
   ].filter(Boolean);
 
+  // Also check the primary artist's own YouTube Music Videos shelf when we have their channel ID.
+  const primaryArtistId = track.artists?.[0]?.id;
+  if (primaryArtistId) {
+    try {
+      const artistPage = await fetchArtist(primaryArtistId);
+      for (const shelf of artistPage.shelves) {
+        for (const v of shelf.items) {
+          if (v.kind === 'video' && v.id && v.id !== track.videoId && !seen.has(v.id)) {
+            seen.add(v.id);
+            candidates.unshift({
+              videoId: v.id,
+              title: v.title,
+              artists: v.artists.length > 0 ? v.artists : [{ name: artistPage.name, id: primaryArtistId }],
+              durationSec: v.durationSec,
+            });
+          }
+        }
+      }
+    } catch {
+      // Artist shelf lookup is best-effort
+    }
+  }
+
   let best: { videoId: string; score: number } | null = null;
   for (const c of candidates) {
     let score = 0;
     const candTitleNorm = normalizeMatchText(c.title);
     const candTitleTokens = new Set(candTitleNorm.split(' ').filter((t) => t.length > 1));
 
-    // 1. Title overlap
-    if (targetTitleTokens.size > 0) {
-      let matched = 0;
-      for (const t of targetTitleTokens) {
-        if (candTitleTokens.has(t)) matched++;
-      }
-      const ratio = matched / targetTitleTokens.size;
-      if (ratio >= 0.8) score += 40;
-      else if (ratio >= 0.5) score += 15;
-      else score -= 60;
-    }
-
-    // 2. Channel / Artist filter
+    // 1. Channel / Artist hard filter — never pick an unrelated uploader's video
     const candIds = c.artists.map((a) => a.id).filter((id): id is string => !!id);
     const candNames = c.artists.map((a) => normalizeMatchText(a.name.replace(/\s*-\s*Topic$/i, '')));
     const channelIdMatch = candIds.some((id) => targetArtistIds.has(id));
@@ -197,11 +208,25 @@ export async function findBestMusicVideo(track: {
     const titleMentionsArtist = primaryArtist.length > 1 && candTitleNorm.includes(normalizeMatchText(primaryArtist));
     const labelChannel = candNames.some((cn) => OFFICIAL_LABEL_RE.test(cn));
 
+    if (!channelIdMatch && !artistNameMatch && !(labelChannel && titleMentionsArtist)) {
+      continue;
+    }
+
     if (channelIdMatch) score += 70;
     else if (artistNameMatch) score += 45;
-    else if (labelChannel && titleMentionsArtist) score += 25;
-    else if (titleMentionsArtist) score += 5;
-    else score -= 35;
+    else score += 25;
+
+    // 2. Title overlap
+    if (targetTitleTokens.size > 0) {
+      let matched = 0;
+      for (const t of targetTitleTokens) {
+        if (candTitleTokens.has(t)) matched++;
+      }
+      const ratio = matched / targetTitleTokens.size;
+      if (ratio >= 0.8) score += 40;
+      else if (ratio >= 0.5) score += 15;
+      else continue;
+    }
 
     // 3. Official video vs unwanted covers/reactions/slowed
     if (OFFICIAL_VIDEO_RE.test(c.title)) score += 20;
@@ -223,7 +248,7 @@ export async function findBestMusicVideo(track: {
     }
   }
 
-  return best && best.score >= 45 ? best.videoId : null;
+  return best && best.score >= 60 ? best.videoId : null;
 }
 
 export async function fetchSuggestions(input: string): Promise<Suggestions> {
