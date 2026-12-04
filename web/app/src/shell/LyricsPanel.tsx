@@ -45,7 +45,7 @@ function cleanRomanizedText(text: string): string {
 }
 
 function scrubShadowRomanization(root: ShadowRoot): void {
-  const nodes = root.querySelectorAll('[class*="roman"], [part*="roman"]');
+  const nodes = root.querySelectorAll('.transliteration, .lyrics-romanization-container, [class*="roman"], [part*="roman"]');
   nodes.forEach((el) => {
     const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
     let current = walker.nextNode();
