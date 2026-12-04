@@ -77,7 +77,7 @@ function AccountItems({ track, onClose, onPlaylists }: { track: Track; onClose: 
 }
 
 export interface TrackVideoAction {
-  available: boolean;
+  loading?: boolean;
   active: boolean;
   onToggle: () => void;
 }
@@ -104,14 +104,14 @@ function TrackMenuItems({
         <>
           <MenuItem
             icon={<Video size={15} />}
-            disabled={!videoAction.available}
+            disabled={videoAction.loading}
             onSelect={() => {
               videoAction.onToggle();
               onClose();
             }}
           >
-            {!videoAction.available
-              ? 'Video Unavailable'
+            {videoAction.loading
+              ? 'Finding Music Video…'
               : videoAction.active
                 ? 'Hide Music Video'
                 : 'Switch to Music Video'}

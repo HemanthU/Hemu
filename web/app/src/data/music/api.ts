@@ -91,6 +91,17 @@ export async function searchSongs(query: string): Promise<Track[]> {
   return mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
 }
 
+/** Searches YouTube Music's Videos shelf (with mixed-search fallback) for [query]. */
+export async function searchVideos(query: string): Promise<Array<{ videoId: string }>> {
+  const yt = await getMusicClient();
+  const search = await yt.music.search(query, { type: 'video' });
+  const shelf = search.videos ?? search.contents?.find((c) => c.type === 'MusicShelf');
+  const direct = mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
+  if (direct.length > 0) return direct;
+  const mixed = await fetchSearch(query);
+  return mixed.videos.filter((v): v is Extract<(typeof mixed.videos)[number], { videoId: string }> => 'videoId' in v);
+}
+
 export async function fetchSuggestions(input: string): Promise<Suggestions> {
   const yt = await getInnertube();
   return mapSuggestions(await yt.music.getSearchSuggestions(input));

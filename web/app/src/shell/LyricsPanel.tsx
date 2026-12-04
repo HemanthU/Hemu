@@ -44,6 +44,39 @@ function cleanRomanizedText(text: string): string {
     .replace(/[\u0300-\u036f]/g, '');
 }
 
+let romanFetchPatched = false;
+function installRomanizationFetchCleaner(): void {
+  if (romanFetchPatched || typeof window === 'undefined' || typeof window.fetch !== 'function') return;
+  romanFetchPatched = true;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+    const res = await origFetch(input, init);
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    if (!url.includes('translate.googleapis.com/translate_a/single') || !url.includes('dt=rm')) {
+      return res;
+    }
+    try {
+      const data = (await res.clone().json()) as unknown;
+      if (Array.isArray(data) && Array.isArray(data[0])) {
+        for (const row of data[0] as unknown[]) {
+          if (Array.isArray(row) && typeof row[3] === 'string') {
+            row[3] = cleanRomanizedText(row[3]);
+          }
+        }
+        return new Response(JSON.stringify(data), {
+          status: res.status,
+          statusText: res.statusText,
+          headers: res.headers,
+        });
+      }
+    } catch {
+      // Leave original response untouched if parsing fails
+    }
+    return res;
+  };
+}
+installRomanizationFetchCleaner();
+
 function scrubShadowRomanization(root: ShadowRoot): void {
   const nodes = root.querySelectorAll('.transliteration, .lyrics-romanization-container, [class*="roman"], [part*="roman"]');
   nodes.forEach((el) => {

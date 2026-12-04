@@ -19,6 +19,7 @@ import { TrackMenu } from '@/components/music/TrackMenu';
 import { albumHref } from '@/components/music/links';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
+import { searchVideos } from '@/data/music/api';
 import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
@@ -156,7 +157,34 @@ export function FullScreenPlayer() {
   const setFullScreen = useUi((s) => s.setFullScreen);
   const videoAvailable = useHasVideo(nowPlaying?.videoId);
   const [showVideo, setShowVideo] = useState(true);
+  const [searchingVideo, setSearchingVideo] = useState(false);
   const video = videoAvailable && showVideo;
+
+  const handleToggleVideo = async () => {
+    if (video) {
+      setShowVideo(false);
+      return;
+    }
+    if (videoAvailable) {
+      setShowVideo(true);
+      return;
+    }
+    if (!nowPlaying || searchingVideo) return;
+    setSearchingVideo(true);
+    try {
+      const q = `${nowPlaying.title} ${nowPlaying.artist}`.trim();
+      const matches = await searchVideos(q);
+      const match = matches.find((m) => m.videoId && m.videoId !== nowPlaying.videoId) ?? matches[0];
+      if (match?.videoId) {
+        setShowVideo(true);
+        if (match.videoId !== nowPlaying.videoId) {
+          await usePlayer.getState().switchCurrentStream(match.videoId);
+        }
+      }
+    } finally {
+      setSearchingVideo(false);
+    }
+  };
   // The right-hand column: the lyrics, Up Next, or nothing. Lyrics toggle bottom left, Up Next bottom right.
   // A music video opens on its own, without the lyrics.
   const [panel, setPanel] = useState<'lyrics' | 'queue' | null>(() =>
@@ -392,9 +420,11 @@ export function FullScreenPlayer() {
                 className="grid size-8 flex-none place-items-center rounded-full bg-quinary text-primary hover:bg-quaternary"
                 placement="above-end"
                 videoAction={{
-                  available: videoAvailable,
-                  active: showVideo,
-                  onToggle: () => setShowVideo((v) => !v),
+                  loading: searchingVideo,
+                  active: video,
+                  onToggle: () => {
+                    void handleToggleVideo();
+                  },
                 }}
               />
             )}
