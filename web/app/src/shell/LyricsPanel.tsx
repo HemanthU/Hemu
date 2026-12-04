@@ -154,12 +154,14 @@ const FULL_SIZE =
  * dates readings by sample time" lesson. No React state per frame: the time is
  * written straight onto the element.
  */
-function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
+function LyricsView({ ttml, full, offsetMs = 0 }: { ttml: string; full: boolean; offsetMs?: number }) {
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
   const deck = usePlayer((s) => s.deck);
   const mixing = usePlayer((s) => s.mixing);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId);
+  const offsetRef = useRef(offsetMs);
+  offsetRef.current = offsetMs;
 
   // Created by hand, with its TTML set before it's attached: am-lyrics starts
   // loading the moment it connects, and through React the properties arrive
@@ -214,7 +216,15 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
   }, []);
 
   useEffect(() => {
-    if (element.current && element.current.ttml !== ttml) element.current.ttml = ttml;
+    const el = element.current;
+    if (!el) return;
+    if (el.ttml !== ttml) el.ttml = ttml;
+    void Promise.resolve(el.updateComplete).then(() => {
+      const audio = getAudio();
+      if (audio && element.current === el) {
+        el.currentTime = Math.max(0, audio.currentTime * 1000 + offsetRef.current);
+      }
+    });
   }, [ttml]);
 
   useEffect(() => {
@@ -235,7 +245,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
         const sec = getPlayhead()?.sec ?? last;
         if (sec < last - 0.15 || sec > last + 1) discontinuity++;
         last = sec;
-        el.currentTime = clock.frame(now, Math.trunc(sec * 1000), now, discontinuity);
+        el.currentTime = Math.max(0, clock.frame(now, Math.trunc(sec * 1000), now, discontinuity) + offsetRef.current);
         frame = requestAnimationFrame(tick);
       };
       frame = requestAnimationFrame(tick);
@@ -247,14 +257,14 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     const tick = () => {
       const now = performance.now();
       // The reading and its stamp are taken together.
-      el.currentTime = clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity);
+      el.currentTime = Math.max(0, clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity) + offsetRef.current);
       frame = requestAnimationFrame(tick);
     };
     const hold = () => {
       cancelAnimationFrame(frame);
       const ms = audio.currentTime * 1000;
       clock.hold(ms, performance.now());
-      el.currentTime = ms;
+      el.currentTime = Math.max(0, ms + offsetRef.current);
     };
     const resume = () => {
       cancelAnimationFrame(frame);
@@ -269,6 +279,7 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
     audio.addEventListener('seeked', onSeeking);
     audio.addEventListener('pause', hold);
     audio.addEventListener('play', resume);
+    audio.addEventListener('playing', resume);
     if (audio.paused) hold();
     else resume();
     return () => {
@@ -277,8 +288,9 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
       audio.removeEventListener('seeked', onSeeking);
       audio.removeEventListener('pause', hold);
       audio.removeEventListener('play', resume);
+      audio.removeEventListener('playing', resume);
     };
-  }, [deck, videoId, ttml, mixing]);
+  }, [deck, videoId, ttml, mixing, offsetMs]);
 
   // am-lyrics renders and scrolls itself; it only needs the space. Full screen fades it out at the top and bottom.
   return (
@@ -302,7 +314,17 @@ function useUngranted(): string[] {
 const NO_STATES: Partial<Record<LyricsSourceId, SourceState>> = {};
 
 /** The provider picker: which provider these lyrics are from, and the others' answers for this track. */
-function ProviderPicker({ current, full }: { current: LyricsSourceId | null; full: boolean }) {
+function ProviderPicker({
+  current,
+  full,
+  offsetMs,
+  onOffsetChange,
+}: {
+  current: LyricsSourceId | null;
+  full: boolean;
+  offsetMs: number;
+  onOffsetChange: (next: number) => void;
+}) {
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
   const picked = useLyricsUi((s) => s.picked[videoId]);
@@ -329,13 +351,41 @@ function ProviderPicker({ current, full }: { current: LyricsSourceId | null; ful
         <span>{label}</span>
         <ChevronDown size={14} />
       </button>
-      <button
-        className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
-        aria-label="Lyric settings"
-        onClick={() => setSettings(true)}
-      >
-        <Settings2 size={16} />
-      </button>
+      <div className="flex items-center gap-1">
+        <button
+          type="button"
+          className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-secondary hover:bg-quinary"
+          title="Delay lyrics (-0.5s)"
+          onClick={() => onOffsetChange(offsetMs - 500)}
+        >
+          -0.5s
+        </button>
+        {offsetMs !== 0 && (
+          <button
+            type="button"
+            className="rounded-[6px] px-1.5 py-0.5 text-[11px] font-medium text-key hover:bg-quinary"
+            title="Reset lyrics sync offset"
+            onClick={() => onOffsetChange(0)}
+          >
+            {offsetMs > 0 ? `+${(offsetMs / 1000).toFixed(1)}s` : `${(offsetMs / 1000).toFixed(1)}s`}
+          </button>
+        )}
+        <button
+          type="button"
+          className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-secondary hover:bg-quinary"
+          title="Advance lyrics (+0.5s)"
+          onClick={() => onOffsetChange(offsetMs + 500)}
+        >
+          +0.5s
+        </button>
+        <button
+          className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
+          aria-label="Lyric settings"
+          onClick={() => setSettings(true)}
+        >
+          <Settings2 size={16} />
+        </button>
+      </div>
       {anchor && (
         <Menu anchor={anchor} placement="below-end" onClose={close} label="Lyrics provider">
           <MenuItem checked={!picked} onSelect={() => (close(), pick(videoId, null))}>
@@ -450,6 +500,10 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   const ungranted = useUngranted();
   const canvas = useCanvas();
   const fontReady = useLyricFont();
+  const [offsetMs, setOffsetMs] = useState(0);
+  useEffect(() => {
+    setOffsetMs(0);
+  }, [videoId]);
   const result = lyrics.data;
   const full = variant === 'full';
   const empty = full
@@ -460,7 +514,7 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
   return (
     <div className={full ? `${panel} ${fullSizes}` : panel}>
       {canvas && variant === 'panel' && <CanvasBackdrop url={canvas} />}
-      <ProviderPicker current={result?.source ?? null} full={full} />
+      <ProviderPicker current={result?.source ?? null} full={full} offsetMs={offsetMs} onOffsetChange={setOffsetMs} />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
       {ungranted.length > 0 && !result && !lyrics.isFetching && <PermissionNotice origins={ungranted} />}
       {!hasTrack ? (
@@ -473,7 +527,7 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
           <Loader2 size={20} className="animate-spin" />
         </div>
       ) : result ? (
-        <LyricsView ttml={result.ttml} full={full} />
+        <LyricsView ttml={result.ttml} full={full} offsetMs={offsetMs} />
       ) : picked ? (
         <div className={empty}>
           <p className={emptyTitle}>Not on {sourceById(picked)?.label ?? 'this provider'}</p>
