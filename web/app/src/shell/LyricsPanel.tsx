@@ -32,6 +32,34 @@ type AmLyricsElement = HTMLElement & {
  */
 const HIDE_FOOTER = '.lyrics-footer { visibility: hidden !important; pointer-events: none !important; }';
 
+/** Strips macrons, underdots, and other combining diacritics so romanized lyrics read as clean ASCII English. */
+function cleanRomanizedText(text: string): string {
+  return text
+    .replace(/[śṣŚṢ]/g, (ch) => (ch === 'Ś' || ch === 'Ṣ' ? 'Sh' : 'sh'))
+    .replace(/[ñÑ]/g, (ch) => (ch === 'Ñ' ? 'N' : 'n'))
+    .replace(/[łŁ]/g, (ch) => (ch === 'Ł' ? 'L' : 'l'))
+    .replace(/[øØ]/g, (ch) => (ch === 'Ø' ? 'O' : 'o'))
+    .replace(/ß/g, 'ss')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+}
+
+function scrubShadowRomanization(root: ShadowRoot): void {
+  const nodes = root.querySelectorAll('[class*="roman"], [part*="roman"]');
+  nodes.forEach((el) => {
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let current = walker.nextNode();
+    while (current) {
+      const original = current.nodeValue;
+      if (original) {
+        const cleaned = cleanRomanizedText(original);
+        if (cleaned !== original) current.nodeValue = cleaned;
+      }
+      current = walker.nextNode();
+    }
+  });
+}
+
 /** The phone's lyric typeface (@font-face in styles/global.css), then the app's. */
 const LYRIC_FONT = "'Hemu SF Pro Display', 'DM Sans', system-ui, sans-serif";
 
@@ -127,6 +155,10 @@ function LyricsView({ ttml, full }: { ttml: string; full: boolean }) {
       const sheet = new CSSStyleSheet();
       sheet.replaceSync(HIDE_FOOTER + FAR_LINES + FULL_SIZE);
       root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+      scrubShadowRomanization(root);
+      const romanObserver = new MutationObserver(() => scrubShadowRomanization(root));
+      romanObserver.observe(root, { childList: true, subtree: true, characterData: true });
+      unmounted.signal.addEventListener('abort', () => romanObserver.disconnect(), { once: true });
       // The full-screen column fades its top edge, but am-lyrics' toolbar
       // (romanize, translate, download) sits at the top of the same scroller
       // until the lines push it away. The fade grows with the scroll instead,

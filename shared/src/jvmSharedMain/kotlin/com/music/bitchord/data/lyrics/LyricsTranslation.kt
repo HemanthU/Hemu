@@ -5,6 +5,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.security.MessageDigest
+import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
@@ -250,7 +251,7 @@ object LyricsTranslation {
         }
         if (cached != null && cached.version == CACHE_VERSION && cached.texts.size == slots.size) {
             return RomanizationResult.Romanized(
-                lines = rebuild(lines, slots, cached.texts),
+                lines = rebuild(lines, slots, cached.texts.map(::cleanRomanizedText)),
                 sourceLanguage = cached.sourceLanguage,
                 fromCache = true,
             )
@@ -270,7 +271,7 @@ object LyricsTranslation {
             .maxByOrNull { (_, values) -> values.sumOf { it.sourceWeight } }
             ?.key
             .orEmpty()
-        val romanized = complete.flatMap { it.translations }
+        val romanized = complete.flatMap { it.translations }.map(::cleanRomanizedText)
         if (source.isBlank() || romanized.size != slots.size) return RomanizationResult.Unavailable
         if (unchangedWeight(slots, romanized) == slots.sumOf { it.text.length }) {
             // Non-Latin input reached this point, so an unchanged response is
@@ -291,6 +292,28 @@ object LyricsTranslation {
             sourceLanguage = source,
             fromCache = false,
         )
+    }
+
+    private val combiningMarksRegex = Regex("\\p{M}+")
+
+    private fun cleanRomanizedText(text: String): String {
+        val mapped = buildString(text.length) {
+            for (ch in text) {
+                when (ch) {
+                    'ś', 'ṣ' -> append("sh")
+                    'Ś', 'Ṣ' -> append("Sh")
+                    'ñ' -> append('n')
+                    'Ñ' -> append('N')
+                    'ł' -> append('l')
+                    'Ł' -> append('L')
+                    'ø' -> append('o')
+                    'Ø' -> append('O')
+                    'ß' -> append("ss")
+                    else -> append(ch)
+                }
+            }
+        }
+        return Normalizer.normalize(mapped, Normalizer.Form.NFD).replace(combiningMarksRegex, "")
     }
 
     private fun flatten(lines: List<LyricLine>): List<TextSlot> = buildList {

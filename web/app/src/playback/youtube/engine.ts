@@ -330,17 +330,41 @@ export class YouTubeEngine {
     const resolved = this.direct;
     if (!resolved) return null;
     const { videoId, client, info } = resolved;
-    const pictures = (info.streaming_data?.adaptive_formats ?? []).filter(
+    const allPictures = (info.streaming_data?.adaptive_formats ?? []).filter(
       (f) => f.has_video && !f.has_audio && f.width && f.height && (f.url || f.signature_cipher || f.cipher),
     );
-    const largest = pictures.sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
+    const supportedPictures = allPictures.filter((f) => {
+      if (typeof MediaSource === 'undefined' || !f.mime_type) return true;
+      return MediaSource.isTypeSupported(f.mime_type);
+    });
+    const sdrPictures = supportedPictures.filter((f) => {
+      const mime = f.mime_type?.toLowerCase() ?? '';
+      const label = f.quality_label?.toLowerCase() ?? '';
+      return !mime.includes('vp09.02') && !label.includes('hdr');
+    });
+    const pictures = sdrPictures.length > 0 ? sdrPictures : supportedPictures.length > 0 ? supportedPictures : allPictures;
+    const largest = [...pictures].sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
     if (!largest || largest.width! / largest.height! < MIN_VIDEO_ASPECT) return null;
     const heights = [...new Set(pictures.map((f) => f.height!))].sort((a, b) => b - a);
     const wanted = height !== null && heights.includes(height) ? height : null;
+    const wantedHasNonAv1 =
+      wanted !== null &&
+      pictures.some((f) => f.height === wanted && !(f.mime_type?.toLowerCase().includes('av01') ?? false));
     const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
     const manifest = await info.toDash({
       // YouTube.js drops the formats this returns true for.
-      format_filter: (format) => !format.has_video || format.has_audio || (wanted !== null && format.height !== wanted),
+      format_filter: (format) => {
+        if (!format.has_video || format.has_audio) return true;
+        if (wanted !== null && format.height !== wanted) return true;
+        const mime = format.mime_type?.toLowerCase() ?? '';
+        const label = format.quality_label?.toLowerCase() ?? '';
+        if (sdrPictures.length > 0 && (mime.includes('vp09.02') || label.includes('hdr'))) return true;
+        if (wantedHasNonAv1 && mime.includes('av01')) return true;
+        if (typeof MediaSource !== 'undefined' && format.mime_type && !MediaSource.isTypeSupported(format.mime_type)) {
+          return true;
+        }
+        return false;
+      },
       url_transformer: (url) => {
         if (pot) url.searchParams.set('pot', pot);
         return url;
