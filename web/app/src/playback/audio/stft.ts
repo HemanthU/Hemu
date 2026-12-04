@@ -160,3 +160,80 @@ export function istftChannel(
   }
   return out;
 }
+
+// ---- 6144-point STFT/ISTFT for UVR MDX-Net (Kim_Vocal_2.onnx: [1, 4, 3072, 256]) ----
+
+export const MDX_FFT = 6144;
+export const MDX_HOP = 1024;
+export const MDX_BINS = 3072; // first 3072 of 3073 Nyquist bins
+export const MDX_FRAMES = 256;
+
+const COS_2PI_3 = -0.5;
+const SIN_2PI_3 = Math.sqrt(3) / 2;
+
+/** Mixed-radix FFT for N = 3 * 2048 = 6144 using 3 radix-2 2048-point FFTs. */
+export function fft6144(re: Float64Array, im: Float64Array): void {
+  const M = 2048;
+  const r0 = new Float64Array(M);
+  const i0 = new Float64Array(M);
+  const r1 = new Float64Array(M);
+  const i1 = new Float64Array(M);
+  const r2 = new Float64Array(M);
+  const i2 = new Float64Array(M);
+
+  for (let m = 0; m < M; m++) {
+    r0[m] = re[3 * m]!;
+    i0[m] = im[3 * m]!;
+    r1[m] = re[3 * m + 1]!;
+    i1[m] = im[3 * m + 1]!;
+    r2[m] = re[3 * m + 2]!;
+    i2[m] = im[3 * m + 2]!;
+  }
+  fftInPlace(r0, i0);
+  fftInPlace(r1, i1);
+  fftInPlace(r2, i2);
+
+  for (let k = 0; k < M; k++) {
+    const ang1 = (-2 * Math.PI * k) / MDX_FFT;
+    const w1r = Math.cos(ang1);
+    const w1i = Math.sin(ang1);
+    const ang2 = 2 * ang1;
+    const w2r = Math.cos(ang2);
+    const w2i = Math.sin(ang2);
+
+    const a0r = r0[k]!;
+    const a0i = i0[k]!;
+    const a1r = r1[k]! * w1r - i1[k]! * w1i;
+    const a1i = r1[k]! * w1i + i1[k]! * w1r;
+    const a2r = r2[k]! * w2r - i2[k]! * w2i;
+    const a2i = r2[k]! * w2i + i2[k]! * w2r;
+
+    const sum12r = a1r + a2r;
+    const sum12i = a1i + a2i;
+    const diff12r = a1r - a2r;
+    const diff12i = a1i - a2i;
+
+    re[k] = a0r + sum12r;
+    im[k] = a0i + sum12i;
+
+    const baseR = a0r + COS_2PI_3 * sum12r;
+    const baseI = a0i + COS_2PI_3 * sum12i;
+    const rotR = SIN_2PI_3 * diff12i;
+    const rotI = -SIN_2PI_3 * diff12r;
+
+    re[k + M] = baseR + rotR;
+    im[k + M] = baseI + rotI;
+    re[k + 2 * M] = baseR - rotR;
+    im[k + 2 * M] = baseI - rotI;
+  }
+}
+
+export function ifft6144(re: Float64Array, im: Float64Array): void {
+  for (let i = 0; i < MDX_FFT; i++) im[i] = -im[i]!;
+  fft6144(re, im);
+  const invN = 1 / MDX_FFT;
+  for (let i = 0; i < MDX_FFT; i++) {
+    re[i] = re[i]! * invN;
+    im[i] = -im[i]! * invN;
+  }
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHannWindow, istftChannel, STFT_BINS, stftChannel } from './stft';
+import { createHannWindow, fft6144, ifft6144, istftChannel, MDX_FFT, STFT_BINS, stftChannel } from './stft';
 
 describe('STFT / ISTFT vocal mask reconstruction', () => {
   it('reconstructs a stereo-like signal accurately when mask is 1', () => {
@@ -43,5 +43,23 @@ describe('STFT / ISTFT vocal mask reconstruction', () => {
     }
     const db = 10 * Math.log10(outSq / inSq);
     expect(db).toBeLessThan(-25);
+  });
+
+  it('round-trips 6144-point mixed-radix FFT/IFFT accurately', () => {
+    const re = new Float64Array(MDX_FFT);
+    const im = new Float64Array(MDX_FFT);
+    const orig = new Float64Array(MDX_FFT);
+    for (let i = 0; i < MDX_FFT; i++) {
+      const v = Math.sin((2 * Math.PI * 440 * i) / 44100) + 0.3 * Math.cos((2 * Math.PI * 1500 * i) / 44100);
+      re[i] = v;
+      orig[i] = v;
+    }
+    fft6144(re, im);
+    ifft6144(re, im);
+    let maxErr = 0;
+    for (let i = 0; i < MDX_FFT; i++) {
+      maxErr = Math.max(maxErr, Math.abs(re[i]! - orig[i]!));
+    }
+    expect(maxErr).toBeLessThan(1e-9);
   });
 });

@@ -1,20 +1,28 @@
 import * as ort from 'onnxruntime-web/wasm';
 import ortWasmUrl from 'onnxruntime-web/ort-wasm-simd-threaded.wasm?url';
-import { createHannWindow, istftChannel, STFT_BINS, STFT_FFT, stftChannel } from './stft';
+import {
+  createHannWindow,
+  fft6144,
+  ifft6144,
+  MDX_BINS,
+  MDX_FFT,
+  MDX_FRAMES,
+  MDX_HOP,
+  reflectPad,
+} from './stft';
 
 ort.env.wasm.wasmPaths = { wasm: ortWasmUrl };
 ort.env.wasm.numThreads = 1;
 
 const VOCAL_SR = 44100;
-const VOCAL_FRAMES = 960;
-const CHUNK_SAMPLES = VOCAL_SR * 20; // 20s (~862 frames < 960)
-const OVERLAP_SAMPLES = VOCAL_SR * 1; // 1s crossfade overlap
-const SUB_BASS_BIN = Math.floor((85 * STFT_FFT) / VOCAL_SR);
+const CHUNK_SAMPLES = (MDX_FRAMES - 1) * MDX_HOP; // 261,120 samples (~5.92s)
+const OVERLAP_SAMPLES = Math.floor(VOCAL_SR * 0.5); // 0.5s crossfade overlap
+const PAD = MDX_FFT / 2;
 
 let sessionPromise: Promise<ort.InferenceSession> | null = null;
 
 function getSession(): Promise<ort.InferenceSession> {
-  sessionPromise ??= ort.InferenceSession.create('/models/vocals_umxhq_int8.onnx', {
+  sessionPromise ??= ort.InferenceSession.create('/models/Kim_Vocal_2.onnx', {
     executionProviders: ['wasm'],
     graphOptimizationLevel: 'all',
   });
@@ -36,74 +44,125 @@ export interface SeparateResponse {
   error?: string;
 }
 
-async function separateChunk(
+async function separateMdxChunk(
   session: ort.InferenceSession,
   left: Float32Array,
   right: Float32Array,
   window: Float64Array,
 ): Promise<{ left: Float32Array; right: Float32Array }> {
-  const stftL = stftChannel(left, window);
-  const stftR = stftChannel(right, window);
-  const frames = Math.min(VOCAL_FRAMES, stftL.frames);
+  const padL = reflectPad(left, PAD);
+  const padR = reflectPad(right, PAD);
+  const actualFrames = Math.min(MDX_FRAMES, Math.floor((padL.length - MDX_FFT) / MDX_HOP) + 1);
 
-  const input = new Float32Array(2 * STFT_BINS * VOCAL_FRAMES);
-  for (let b = 0; b < STFT_BINS; b++) {
-    for (let f = 0; f < frames; f++) {
-      input[b * VOCAL_FRAMES + f] = stftL.mag[b * stftL.frames + f]!;
-      input[(STFT_BINS + b) * VOCAL_FRAMES + f] = stftR.mag[b * stftR.frames + f]!;
+  const input = new Float32Array(4 * MDX_BINS * MDX_FRAMES);
+  const nyquistLRe = new Float32Array(MDX_FRAMES);
+  const nyquistLIm = new Float32Array(MDX_FRAMES);
+  const nyquistRRe = new Float32Array(MDX_FRAMES);
+  const nyquistRIm = new Float32Array(MDX_FRAMES);
+
+  const re = new Float64Array(MDX_FFT);
+  const im = new Float64Array(MDX_FFT);
+
+  for (let f = 0; f < actualFrames; f++) {
+    const start = f * MDX_HOP;
+    for (let i = 0; i < MDX_FFT; i++) {
+      re[i] = padL[start + i]! * window[i]!;
+      im[i] = 0;
     }
+    fft6144(re, im);
+    for (let b = 0; b < MDX_BINS; b++) {
+      input[b * MDX_FRAMES + f] = re[b]!;
+      input[(MDX_BINS + b) * MDX_FRAMES + f] = im[b]!;
+    }
+    nyquistLRe[f] = re[MDX_BINS]!;
+    nyquistLIm[f] = im[MDX_BINS]!;
+
+    for (let i = 0; i < MDX_FFT; i++) {
+      re[i] = padR[start + i]! * window[i]!;
+      im[i] = 0;
+    }
+    fft6144(re, im);
+    for (let b = 0; b < MDX_BINS; b++) {
+      input[(2 * MDX_BINS + b) * MDX_FRAMES + f] = re[b]!;
+      input[(3 * MDX_BINS + b) * MDX_FRAMES + f] = im[b]!;
+    }
+    nyquistRRe[f] = re[MDX_BINS]!;
+    nyquistRIm[f] = im[MDX_BINS]!;
   }
 
   const out = await session.run({
-    [session.inputNames[0]!]: new ort.Tensor('float32', input, [1, 2, STFT_BINS, VOCAL_FRAMES]),
+    [session.inputNames[0]!]: new ort.Tensor('float32', input, [1, 4, MDX_BINS, MDX_FRAMES]),
   });
-  const target = out[session.outputNames[0]!]!.data as Float32Array;
+  const vocal = out[session.outputNames[0]!]!.data as Float32Array;
 
-  const maskL = new Float32Array(STFT_BINS * stftL.frames).fill(1);
-  const maskR = new Float32Array(STFT_BINS * stftR.frames).fill(1);
+  const paddedLen = (actualFrames - 1) * MDX_HOP + MDX_FFT;
+  const accumL = new Float64Array(paddedLen);
+  const accumR = new Float64Array(paddedLen);
+  const winSq = new Float64Array(paddedLen);
 
-  for (let b = SUB_BASS_BIN; b < STFT_BINS; b++) {
-    for (let f = 0; f < frames; f++) {
-      const inIdxL = b * VOCAL_FRAMES + f;
-      const inIdxR = (STFT_BINS + b) * VOCAL_FRAMES + f;
-      const outIdx = b * stftL.frames + f;
+  for (let f = 0; f < actualFrames; f++) {
+    const start = f * MDX_HOP;
+    // Reconstruct Left Instrumental = Mix - Predicted Vocal
+    for (let b = 0; b < MDX_BINS; b++) {
+      const iRe = b * MDX_FRAMES + f;
+      const iIm = (MDX_BINS + b) * MDX_FRAMES + f;
+      const rv = input[iRe]! - vocal[iRe]!;
+      const iv = input[iIm]! - vocal[iIm]!;
+      re[b] = rv;
+      im[b] = iv;
+      if (b > 0) {
+        re[MDX_FFT - b] = rv;
+        im[MDX_FFT - b] = -iv;
+      }
+    }
+    re[MDX_BINS] = nyquistLRe[f]!;
+    im[MDX_BINS] = nyquistLIm[f]!;
+    ifft6144(re, im);
+    for (let i = 0; i < MDX_FFT; i++) {
+      const w = window[i]!;
+      accumL[start + i] = accumL[start + i]! + re[i]! * w;
+      winSq[start + i] = winSq[start + i]! + w * w;
+    }
 
-      const mixL = input[inIdxL]!;
-      const mixR = input[inIdxR]!;
-      const ratioL = mixL > 1e-6 ? Math.min(1, Math.max(0, target[inIdxL]! / mixL)) : 0;
-      const ratioR = mixR > 1e-6 ? Math.min(1, Math.max(0, target[inIdxR]! / mixR)) : 0;
-      // Open-Unmix int8 outputs conservative vocal magnitudes (~0.35-0.65 on active vocals).
-      // Scale ratio by 2.2x with quadratic roll-off so active vocal bins drop by >28 dB
-      // while non-vocal instrumental bins (ratio < 0.10) stay full.
-      const cleanL = Math.max(0.02, Math.pow(Math.max(0, 1 - Math.max(0, ratioL - 0.08) * 2.4), 2));
-      const cleanR = Math.max(0.02, Math.pow(Math.max(0, 1 - Math.max(0, ratioR - 0.08) * 2.4), 2));
-
-      // Also cancel dead-center vocal energy in the 180 Hz - 5 kHz vocal band by suppressing
-      // the Mid component (L+R)/2 when it dominates Side (L-R)/2.
-      const reL = stftL.reFrames[outIdx]!;
-      const imL = stftL.imFrames[outIdx]!;
-      const reR = stftR.reFrames[outIdx]!;
-      const imR = stftR.imFrames[outIdx]!;
-      const midMag = Math.hypot(reL + reR, imL + imR) * 0.5;
-      const sideMag = Math.hypot(reL - reR, imL - imR) * 0.5;
-      const centerDominant = b >= 16 && b <= 465 && midMag > sideMag * 1.5 ? 0.15 : 1;
-
-      maskL[outIdx] = Math.min(cleanL, centerDominant);
-      maskR[outIdx] = Math.min(cleanR, centerDominant);
+    // Reconstruct Right Instrumental = Mix - Predicted Vocal
+    for (let b = 0; b < MDX_BINS; b++) {
+      const iRe = (2 * MDX_BINS + b) * MDX_FRAMES + f;
+      const iIm = (3 * MDX_BINS + b) * MDX_FRAMES + f;
+      const rv = input[iRe]! - vocal[iRe]!;
+      const iv = input[iIm]! - vocal[iIm]!;
+      re[b] = rv;
+      im[b] = iv;
+      if (b > 0) {
+        re[MDX_FFT - b] = rv;
+        im[MDX_FFT - b] = -iv;
+      }
+    }
+    re[MDX_BINS] = nyquistRRe[f]!;
+    im[MDX_BINS] = nyquistRIm[f]!;
+    ifft6144(re, im);
+    for (let i = 0; i < MDX_FFT; i++) {
+      accumR[start + i] = accumR[start + i]! + re[i]! * window[i]!;
     }
   }
 
-  return {
-    left: istftChannel(stftL.reFrames, stftL.imFrames, stftL.frames, left.length, window, maskL),
-    right: istftChannel(stftR.reFrames, stftR.imFrames, stftR.frames, right.length, window, maskR),
-  };
+  const outL = new Float32Array(left.length);
+  const outR = new Float32Array(right.length);
+  for (let i = 0; i < left.length; i++) {
+    const p = i + PAD;
+    const d = winSq[p]!;
+    if (d > 1e-8) {
+      outL[i] = accumL[p]! / d;
+      outR[i] = accumR[p]! / d;
+    }
+  }
+  return { left: outL, right: outR };
 }
 
 self.onmessage = async (event: MessageEvent<SeparateRequest>) => {
   const { id, videoId, left, right } = event.data;
   try {
     const session = await getSession();
-    const window = createHannWindow();
+    const window = createHannWindow(MDX_FFT);
     const total = left.length;
     const outL = new Float32Array(total);
     const outR = new Float32Array(total);
@@ -112,9 +171,7 @@ self.onmessage = async (event: MessageEvent<SeparateRequest>) => {
     let offset = 0;
     while (offset < total) {
       const end = Math.min(total, offset + CHUNK_SAMPLES);
-      const chunkL = left.subarray(offset, end);
-      const chunkR = right.subarray(offset, end);
-      const sep = await separateChunk(session, chunkL, chunkR, window);
+      const sep = await separateMdxChunk(session, left.subarray(offset, end), right.subarray(offset, end), window);
 
       if (offset === 0) {
         outL.set(sep.left, 0);

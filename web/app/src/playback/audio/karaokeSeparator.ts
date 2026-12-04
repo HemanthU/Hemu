@@ -3,6 +3,7 @@ import type { SeparateRequest, SeparateResponse } from './karaoke.worker';
 
 const VOCAL_SR = 44100;
 const MAX_CACHED_STEMS = 3;
+const DEMUCS_URL = 'http://127.0.0.1:5174';
 
 const stemCache = new Map<string, AudioBuffer>();
 const inflight = new Map<string, Promise<AudioBuffer | null>>();
@@ -41,6 +42,23 @@ async function decodeAt44100(ctx: AudioContext, compressed: ArrayBuffer): Promis
   return offline.startRendering();
 }
 
+async function tryDemucsServer(videoId: string, compressed: ArrayBuffer, ctx: AudioContext): Promise<AudioBuffer | null> {
+  try {
+    const health = await fetch(`${DEMUCS_URL}/health`, { signal: AbortSignal.timeout(1200) });
+    if (!health.ok) return null;
+    const res = await fetch(`${DEMUCS_URL}/separate?videoId=${encodeURIComponent(videoId)}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: compressed.slice(0),
+    });
+    if (!res.ok) return null;
+    const wavBytes = await res.arrayBuffer();
+    return await ctx.decodeAudioData(wavBytes);
+  } catch {
+    return null;
+  }
+}
+
 export function getCachedInstrumental(videoId: string): AudioBuffer | null {
   return stemCache.get(videoId) ?? null;
 }
@@ -55,6 +73,15 @@ export function separateInstrumental(videoId: string, ctx: AudioContext): Promis
   const job = (async (): Promise<AudioBuffer | null> => {
     try {
       const compressed = await analyzer.audioBytes(videoId);
+
+      // 1. Primary: Local Demucs (htdemucs) server for studio-grade separation
+      const demucsBuffer = await tryDemucsServer(videoId, compressed, ctx);
+      if (demucsBuffer) {
+        cacheStem(videoId, demucsBuffer);
+        return demucsBuffer;
+      }
+
+      // 2. Fallback: Browser MDX-Net (Kim_Vocal_2.onnx) in Web Worker
       const stereo = await decodeAt44100(ctx, compressed);
       const left = new Float32Array(stereo.getChannelData(0));
       const right = new Float32Array(stereo.numberOfChannels > 1 ? stereo.getChannelData(1) : stereo.getChannelData(0));
@@ -71,12 +98,7 @@ export function separateInstrumental(videoId: string, ctx: AudioContext): Promis
       const outBuffer = ctx.createBuffer(2, response.left.length, VOCAL_SR);
       outBuffer.copyToChannel(new Float32Array(response.left), 0);
       outBuffer.copyToChannel(new Float32Array(response.right), 1);
-
-      if (stemCache.size >= MAX_CACHED_STEMS) {
-        const oldest = stemCache.keys().next().value;
-        if (oldest) stemCache.delete(oldest);
-      }
-      stemCache.set(videoId, outBuffer);
+      cacheStem(videoId, outBuffer);
       return outBuffer;
     } catch {
       return null;
@@ -87,4 +109,12 @@ export function separateInstrumental(videoId: string, ctx: AudioContext): Promis
 
   inflight.set(videoId, job);
   return job;
+}
+
+function cacheStem(videoId: string, buffer: AudioBuffer) {
+  if (stemCache.size >= MAX_CACHED_STEMS) {
+    const oldest = stemCache.keys().next().value;
+    if (oldest) stemCache.delete(oldest);
+  }
+  stemCache.set(videoId, buffer);
 }
