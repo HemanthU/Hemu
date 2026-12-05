@@ -1,4 +1,3 @@
-import { Moon, PictureInPicture2 } from 'lucide-react';
 import { useState } from 'react';
 import {
   BackwardIcon,
@@ -12,10 +11,10 @@ import {
   ShuffleIcon,
   UpNextIcon,
 } from '@/components/icons/Transport';
-import { usePlayer, type SleepTimerMode } from '@/state/player';
+import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { Lcd } from './Lcd';
-import { toggleMiniWidget } from './miniWidget';
+import { PlayerMoreMenu } from './PlayerExtrasMenu';
 import { fadeForVolume, VolumeControl } from './VolumeControl';
 
 const control = 'grid place-items-center rounded-[6px] disabled:opacity-40';
@@ -35,15 +34,8 @@ export function PlayerBar() {
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
-  const sleepTimerMode = usePlayer((s) => s.sleepTimerMode);
-  const { togglePlay, next, previous, toggleShuffle, cycleRepeat, setSleepTimer } = usePlayer.getState();
+  const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
   const [volumeOpen, setVolumeOpen] = useState(false);
-
-  const cycleSleepTimer = () => {
-    const order: SleepTimerMode[] = ['off', '15m', '30m', '45m', '60m', 'end-of-track'];
-    const idx = order.indexOf(sleepTimerMode);
-    setSleepTimer(order[(idx + 1) % order.length]!);
-  };
 
   return (
     // The side panel overlays the page; the pill re-centres in what's left.
@@ -105,23 +97,7 @@ export function PlayerBar() {
           >
             <UpNextIcon size={18} />
           </button>
-          <button
-            className={fading}
-            aria-label={sleepTimerMode === 'off' ? 'Sleep Timer' : `Sleep Timer: ${sleepTimerMode}`}
-            title={sleepTimerMode === 'off' ? 'Sleep Timer: Off' : `Sleep Timer: ${sleepTimerMode} (click to cycle)`}
-            aria-pressed={sleepTimerMode !== 'off'}
-            onClick={cycleSleepTimer}
-          >
-            <Moon size={16} />
-          </button>
-          <button
-            className={fading}
-            aria-label="Floating Mini Player"
-            title="Always-on-Top Mini Player"
-            onClick={() => void toggleMiniWidget()}
-          >
-            <PictureInPicture2 size={16} />
-          </button>
+          <PlayerMoreMenu className={fading} />
           <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={action} />
         </div>
       </div>
