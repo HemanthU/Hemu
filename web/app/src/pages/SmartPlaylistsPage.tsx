@@ -64,7 +64,7 @@ export default function SmartPlaylistsPage() {
           <button
             type="button"
             onClick={handleExport}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
           >
             <Download size={14} />
             Export JSON
@@ -72,7 +72,7 @@ export default function SmartPlaylistsPage() {
           <button
             type="button"
             onClick={() => importRef.current?.click()}
-            className="inline-flex items-center gap-1.5 rounded-full border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3.5 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
           >
             <Upload size={14} />
             Import JSON
@@ -80,7 +80,7 @@ export default function SmartPlaylistsPage() {
           <button
             type="button"
             onClick={() => setCreating((v) => !v)}
-            className="inline-flex items-center gap-1.5 rounded-full bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
           >
             <Plus size={14} />
             New Smart Playlist
@@ -213,7 +213,7 @@ export default function SmartPlaylistsPage() {
         {playlists.map((pl) => (
           <div
             key={pl.id}
-            className={`flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+            className={`flex items-center gap-2 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
               selected?.id === pl.id
                 ? 'border-key bg-key/20 text-white'
                 : 'border-white/10 bg-white/5 text-secondary hover:bg-white/10 hover:text-primary'
@@ -245,7 +245,7 @@ export default function SmartPlaylistsPage() {
               <button
                 type="button"
                 onClick={() => usePlayer.getState().playTracks(tracks, 0, { type: 'playlist', id: selected.id, title: selected.name })}
-                className="inline-flex items-center gap-1.5 rounded-full bg-key px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-key px-4 py-1.5 text-xs font-semibold text-white hover:opacity-90"
               >
                 <Play size={14} />
                 Play All

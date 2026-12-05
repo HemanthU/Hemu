@@ -1,18 +1,22 @@
 import { useEffect } from 'react';
-import { getBridge } from '@/extension/bridge';
 import { usePlayer } from '@/state/player';
 
 /** Polls the local Windows launcher (`/_bridge/hotkeys`) for system-wide media hotkeys. */
 export function useGlobalHotkeys() {
   useEffect(() => {
+    const isLocalHost = location.hostname === 'localhost' || location.hostname === '127.0.0.1';
+    if (!isLocalHost) return;
+
     let active = true;
     let lastSeq: number | null = null;
 
     const poll = async () => {
-      if (!active || getBridge()?.transport !== 'local') return;
+      if (!active) return;
       try {
         const res = await fetch('/_bridge/hotkeys', { cache: 'no-store' });
         if (!res.ok) return;
+        const ctype = res.headers.get('content-type') || '';
+        if (!ctype.includes('application/json')) return;
         const data = (await res.json()) as { seq?: number; cmd?: string };
         const seq = typeof data.seq === 'number' ? data.seq : 0;
         if (lastSeq === null) {
