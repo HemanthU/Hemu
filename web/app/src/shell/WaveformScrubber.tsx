@@ -91,7 +91,10 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
       }
     };
     resize();
-    const ro = new ResizeObserver(resize);
+    const ro = new ResizeObserver(() => {
+      resize();
+      draw();
+    });
     ro.observe(container);
 
     const draw = () => {
