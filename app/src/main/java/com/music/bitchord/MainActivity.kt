@@ -4812,12 +4812,14 @@ private fun BitChordApp(
                         }
                     },
                     onSeekFraction = { fraction ->
-                        val duration = player.durationMs
-                        if (duration > 0L) {
-                            player.seekTo(
-                                (fraction * duration).toLong()
-                                    .coerceIn(0L, (duration - SEEK_END_GUARD_MS).coerceAtLeast(0L)),
-                            )
+                        controller?.let { mc ->
+                            val duration = mc.duration
+                            if (duration > 0L) {
+                                mc.seekTo(
+                                    (fraction * duration).toLong()
+                                        .coerceIn(0L, (duration - SEEK_END_GUARD_MS).coerceAtLeast(0L)),
+                                )
+                            }
                         }
                     },
                     onExpand = if (reducePlayerMotion) {
