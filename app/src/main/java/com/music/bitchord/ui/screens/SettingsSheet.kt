@@ -1150,6 +1150,7 @@ fun SettingsScreen(
         val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
         val bgFadeEnabled by AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle()
         val bgBrightness by AppSettings.backgroundBrightness.collectAsStateWithLifecycle()
+        val bgZoom by AppSettings.backgroundZoom.collectAsStateWithLifecycle()
         val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
         val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
         val settingsContext = LocalContext.current
@@ -1610,6 +1611,19 @@ fun SettingsScreen(
                         value = portraitAlignX,
                         onValueChange = AppSettings::setPortraitAlignmentX,
                         valueRange = 0f..1f,
+                    )
+                }
+            }
+            row("Photo zoom / crop", "zoom", "crop", "scale", "background", "appearance") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Photo zoom / crop", style = MaterialTheme.typography.bodyLarge)
+                        Text("${(bgZoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Slider(
+                        value = bgZoom,
+                        onValueChange = AppSettings::setBackgroundZoom,
+                        valueRange = 1.0f..2.0f,
                     )
                 }
             }

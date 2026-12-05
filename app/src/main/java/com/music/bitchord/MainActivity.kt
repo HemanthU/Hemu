@@ -3279,10 +3279,12 @@ private fun BitChordApp(
                 val globalPortrait = rememberPortraitSettingsState()
                 val bgFadeEnabled = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
                 val bgBrightness = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
+                val bgZoom = AppSettings.backgroundZoom.collectAsStateWithLifecycle().value
                 if (globalPortrait.showBackground && globalPortrait.model != null) {
                     val brightMatrix = androidx.compose.ui.graphics.ColorMatrix().apply {
                         setToScale(bgBrightness, bgBrightness, bgBrightness, 1f)
                     }
+                    val totalScale = kotlin.math.max(if (globalPortrait.alignmentX != 0.5f) 1.35f else 1f, bgZoom)
                     coil3.compose.AsyncImage(
                         model = globalPortrait.model,
                         contentDescription = null,
@@ -3294,7 +3296,12 @@ private fun BitChordApp(
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(brightMatrix),
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = globalPortrait.opacity.coerceIn(0.05f, 1.0f) },
+                            .graphicsLayer {
+                                alpha = globalPortrait.opacity.coerceIn(0.05f, 1.0f)
+                                scaleX = totalScale
+                                scaleY = totalScale
+                                translationX = (0.5f - globalPortrait.alignmentX) * size.width * (totalScale - 1f)
+                            },
                     )
                     if (bgFadeEnabled) {
                         Box(
