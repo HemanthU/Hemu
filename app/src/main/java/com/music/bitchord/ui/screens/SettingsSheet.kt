@@ -1145,41 +1145,8 @@ fun SettingsScreen(
             }
         }
 
-        val showHeaderPortrait by AppSettings.showHeaderPortrait.collectAsStateWithLifecycle()
-        val showBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
-        val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
-        val bgFadeEnabled by AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle()
-        val bgBrightness by AppSettings.backgroundBrightness.collectAsStateWithLifecycle()
-        val bgZoom by AppSettings.backgroundZoom.collectAsStateWithLifecycle()
-        val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
-        val portraitAlignY by AppSettings.portraitAlignmentY.collectAsStateWithLifecycle()
+        val waveformScrubberEnabled by AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
         val liveWaveformEnabled by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
-        val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
-        val settingsContext = LocalContext.current
-        val settingsScope = rememberCoroutineScope()
-        val portraitPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-        ) { uri ->
-            if (uri != null) {
-                settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    val dest = java.io.File(settingsContext.filesDir, "custom_portrait_${System.currentTimeMillis()}.jpg")
-                    runCatching {
-                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
-                            dest.outputStream().use { output -> input.copyTo(output) }
-                        }
-                    }.onSuccess {
-                        AppSettings.setCustomPortraitPath(dest.absolutePath)
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            android.widget.Toast.makeText(settingsContext, "Portrait photo updated", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }.onFailure {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            android.widget.Toast.makeText(settingsContext, "Could not load selected image", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-        }
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
             val themeTitle = stringResource(R.string.theme)
@@ -1527,161 +1494,33 @@ fun SettingsScreen(
                     )
                 }
             }
-            row("Show header portrait [Beta]", "portrait", "photo", "header", "beta") {
+            row("Waveform scrubber", "waveform", "still", "scrubber", "progress", "bar", "player", "appearance") {
                 SettingsRow(
                     icon = SfIcons.Appearance,
-                    title = "Show header portrait [Beta]",
-                    subtitle = "Display rounded photo beside the Home title",
+                    title = "Waveform scrubber",
+                    subtitle = if (waveformScrubberEnabled) "Waveform bars (turn off for normal progress bar)" else "Normal horizontal progress bar",
                     trailing = {
                         IosSwitch(
-                            checked = showHeaderPortrait,
-                            onCheckedChange = AppSettings::setShowHeaderPortrait,
+                            checked = waveformScrubberEnabled,
+                            onCheckedChange = AppSettings::setWaveformScrubberEnabled,
                         )
                     },
-                    onClick = { AppSettings.setShowHeaderPortrait(!showHeaderPortrait) },
+                    onClick = { AppSettings.setWaveformScrubberEnabled(!waveformScrubberEnabled) },
                 )
             }
-            row("Show background photo", "portrait", "background", "faded", "appearance") {
-                SettingsRow(
-                    icon = SfIcons.Appearance,
-                    title = "Show background photo",
-                    subtitle = "Subtle faded photo behind all screens",
-                    trailing = {
-                        IosSwitch(
-                            checked = showBackgroundPortrait,
-                            onCheckedChange = AppSettings::setShowBackgroundPortrait,
-                        )
-                    },
-                    onClick = { AppSettings.setShowBackgroundPortrait(!showBackgroundPortrait) },
-                )
-            }
-            row("Background opacity", "opacity", "fade", "background", "appearance") {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Background opacity", style = MaterialTheme.typography.bodyLarge)
-                        Text("${(bgPortraitOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Slider(
-                        value = bgPortraitOpacity,
-                        onValueChange = AppSettings::setBackgroundPortraitOpacity,
-                        valueRange = 0.05f..1.0f,
-                    )
-                }
-            }
-            row("Background fade layer", "fade", "scrim", "gradient", "background", "appearance") {
-                SettingsRow(
-                    icon = SfIcons.Appearance,
-                    title = "Background fade layer",
-                    subtitle = "Darken the background photo for text readability",
-                    trailing = {
-                        IosSwitch(
-                            checked = bgFadeEnabled,
-                            onCheckedChange = AppSettings::setBackgroundFadeEnabled,
-                        )
-                    },
-                    onClick = { AppSettings.setBackgroundFadeEnabled(!bgFadeEnabled) },
-                )
-            }
-            row("Background brightness", "brightness", "light", "dark", "background", "appearance") {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Background brightness", style = MaterialTheme.typography.bodyLarge)
-                        Text("${(bgBrightness * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Slider(
-                        value = bgBrightness,
-                        onValueChange = AppSettings::setBackgroundBrightness,
-                        valueRange = 0.3f..1.5f,
-                    )
-                }
-            }
-            row("Photo horizontal position", "align", "left", "right", "crop", "position", "appearance") {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Horizontal position", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            when {
-                                portraitAlignX < 0.35f -> "Left (${(portraitAlignX * 100).toInt()}%)"
-                                portraitAlignX > 0.65f -> "Right (${(portraitAlignX * 100).toInt()}%)"
-                                else -> "Center (${(portraitAlignX * 100).toInt()}%)"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Slider(
-                        value = portraitAlignX,
-                        onValueChange = AppSettings::setPortraitAlignmentX,
-                        valueRange = 0f..1f,
-                    )
-                }
-            }
-            row("Photo vertical position", "align", "up", "down", "top", "bottom", "crop", "position", "appearance") {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Vertical position", style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            when {
-                                portraitAlignY < 0.35f -> "Top (${(portraitAlignY * 100).toInt()}%)"
-                                portraitAlignY > 0.65f -> "Bottom (${(portraitAlignY * 100).toInt()}%)"
-                                else -> "Center (${(portraitAlignY * 100).toInt()}%)"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Slider(
-                        value = portraitAlignY,
-                        onValueChange = AppSettings::setPortraitAlignmentY,
-                        valueRange = 0f..1f,
-                    )
-                }
-            }
-            row("Live waveform scrubber", "waveform", "scrubber", "player", "sync", "appearance") {
-                SettingsRow(
-                    icon = SfIcons.Appearance,
-                    title = "Live waveform scrubber",
-                    subtitle = "Animated audio-synced waveform seek bar in Now Playing",
-                    trailing = {
-                        IosSwitch(
-                            checked = liveWaveformEnabled,
-                            onCheckedChange = AppSettings::setLiveWaveformEnabled,
-                        )
-                    },
-                    onClick = { AppSettings.setLiveWaveformEnabled(!liveWaveformEnabled) },
-                )
-            }
-            row("Photo zoom / crop", "zoom", "crop", "scale", "background", "appearance") {
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Photo zoom / crop", style = MaterialTheme.typography.bodyLarge)
-                        Text("${(bgZoom * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Slider(
-                        value = bgZoom,
-                        onValueChange = AppSettings::setBackgroundZoom,
-                        valueRange = 1.0f..2.0f,
-                    )
-                }
-            }
-            row("Upload custom photo", "upload", "photo", "image", "gallery", "appearance", divided = customPortraitPath != null) {
-                SettingsRow(
-                    icon = SfIcons.Add,
-                    title = if (customPortraitPath != null) "Change background photo" else "Upload background photo",
-                    subtitle = if (customPortraitPath != null) "Tap to pick a new photo" else "Pick any photo from your gallery",
-                    onClick = { portraitPicker.launch("image/*") },
-                )
-            }
-            if (customPortraitPath != null) {
-                row("Clear custom photo", "reset", "default", "photo", "appearance", divided = false) {
+            if (waveformScrubberEnabled) {
+                row("Live waveform", "live", "waveform", "animate", "still", "sync", "player", "appearance") {
                     SettingsRow(
-                        icon = SfIcons.DeleteSweep,
-                        title = "Clear background photo",
-                        subtitle = "Remove uploaded photo",
-                        onClick = {
-                            AppSettings.setCustomPortraitPath(null)
-                            android.widget.Toast.makeText(settingsContext, "Cleared background photo", android.widget.Toast.LENGTH_SHORT).show()
+                        icon = SfIcons.Appearance,
+                        title = "Live waveform",
+                        subtitle = if (liveWaveformEnabled) "Animated in sync with playback" else "Still waveform",
+                        trailing = {
+                            IosSwitch(
+                                checked = liveWaveformEnabled,
+                                onCheckedChange = AppSettings::setLiveWaveformEnabled,
+                            )
                         },
+                        onClick = { AppSettings.setLiveWaveformEnabled(!liveWaveformEnabled) },
                     )
                 }
             }

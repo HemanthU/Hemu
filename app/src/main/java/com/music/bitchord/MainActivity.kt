@@ -653,9 +653,11 @@ private fun NowPlayingSheetHost(
     } else {
         playerSong
     }
+    val waveformScrubber by AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
     val liveWaveform by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
     CompositionLocalProvider(
         LocalPlayerDock provides activeDock,
+        com.music.bitchord.ui.player.LocalWaveformScrubberEnabled provides waveformScrubber,
         com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveform,
     ) {
         activeSong?.let { s -> nowPlaying(s) }
@@ -3280,52 +3282,6 @@ private fun BitChordApp(
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
-                val globalPortrait = rememberPortraitSettingsState()
-                val bgFadeEnabled = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
-                val bgBrightness = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
-                val bgZoom = AppSettings.backgroundZoom.collectAsStateWithLifecycle().value
-                val bgAlignY = AppSettings.portraitAlignmentY.collectAsStateWithLifecycle().value
-                if (globalPortrait.showBackground && globalPortrait.model != null) {
-                    val brightMatrix = androidx.compose.ui.graphics.ColorMatrix().apply {
-                        setToScale(bgBrightness, bgBrightness, bgBrightness, 1f)
-                    }
-                    val totalScale = kotlin.math.max(
-                        if (globalPortrait.alignmentX != 0.5f || bgAlignY != 0.5f) 1.35f else 1f,
-                        bgZoom,
-                    )
-                    coil3.compose.AsyncImage(
-                        model = globalPortrait.model,
-                        contentDescription = null,
-                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                        alignment = androidx.compose.ui.BiasAlignment(
-                            (globalPortrait.alignmentX * 2f - 1f).coerceIn(-1f, 1f),
-                            (bgAlignY * 2f - 1f).coerceIn(-1f, 1f),
-                        ),
-                        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(brightMatrix),
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = globalPortrait.opacity.coerceIn(0.05f, 1.0f)
-                                scaleX = totalScale
-                                scaleY = totalScale
-                                translationX = (0.5f - globalPortrait.alignmentX) * size.width * (totalScale - 1f)
-                                translationY = (0.5f - bgAlignY) * size.height * (totalScale - 1f)
-                            },
-                    )
-                    if (bgFadeEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .background(
-                                    androidx.compose.ui.graphics.Brush.verticalGradient(
-                                        0f to Color.Transparent,
-                                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
-                                        1f to MaterialTheme.colorScheme.background,
-                                    ),
-                                ),
-                        )
-                    }
-                }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {

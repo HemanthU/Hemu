@@ -56,6 +56,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
 
+val LocalWaveformScrubberEnabled = compositionLocalOf { true }
 val LocalLiveWaveformEnabled = compositionLocalOf { true }
 
 /**
@@ -116,10 +117,11 @@ fun ThinSlider(
     trackSeed: Int = 0,
     isPlaying: Boolean = false,
 ) {
-    val showWaveform = waveformBars && LocalLiveWaveformEnabled.current
+    val showWaveform = waveformBars && LocalWaveformScrubberEnabled.current
+    val isWavePlaying = showWaveform && LocalLiveWaveformEnabled.current && isPlaying
     val effectiveIdleHeight = if (showWaveform && idleHeight == 7.dp) 48.dp else idleHeight
     val effectiveActiveHeight = if (showWaveform && activeHeight == 12.dp) 54.dp else activeHeight
-    val liveWavePhase = if (showWaveform && isPlaying) {
+    val liveWavePhase = if (isWavePlaying) {
         val waveTransition = rememberInfiniteTransition(label = "liveWave")
         waveTransition.animateFloat(
             initialValue = 0f,
@@ -266,7 +268,7 @@ fun ThinSlider(
 
                     val rawAmp = amp.coerceIn(0.18f, 1.0f)
                     val dragBoost = if (dragging) 1.08f else 1.0f
-                    val livePulse = if (isPlaying) {
+                    val livePulse = if (isWavePlaying) {
                         val wave = 0.84f + 0.24f * sin(liveWavePhase + i * 0.55f)
                         val headBoost = if (kotlin.math.abs(bx - filled) < 32.dp.toPx()) 1.15f else 1.0f
                         wave * headBoost

@@ -305,6 +305,7 @@ object AppSettings {
     val backgroundZoom = MutableStateFlow(1.0f)
     val portraitAlignmentX = MutableStateFlow(0.5f)
     val portraitAlignmentY = MutableStateFlow(0.5f)
+    val waveformScrubberEnabled = MutableStateFlow(true)
     val liveWaveformEnabled = MutableStateFlow(true)
     val customPortraitPath = MutableStateFlow<String?>(null)
 
@@ -1088,6 +1089,7 @@ object AppSettings {
         backgroundZoom.value = prefs.getFloat(KEY_BACKGROUND_ZOOM, 1.0f).coerceIn(1.0f, 2.0f)
         portraitAlignmentX.value = prefs.getFloat(KEY_PORTRAIT_ALIGNMENT_X, 0.5f).coerceIn(0f, 1f)
         portraitAlignmentY.value = prefs.getFloat(KEY_PORTRAIT_ALIGNMENT_Y, 0.5f).coerceIn(0f, 1f)
+        waveformScrubberEnabled.value = prefs.getBoolean(KEY_WAVEFORM_SCRUBBER_ENABLED, true)
         liveWaveformEnabled.value = prefs.getBoolean(KEY_LIVE_WAVEFORM_ENABLED, true)
         customPortraitPath.value = prefs.getString(KEY_CUSTOM_PORTRAIT_PATH, null)
         automixPerformanceMode.value = runCatching {
@@ -1510,6 +1512,11 @@ object AppSettings {
         val clamped = value.coerceIn(0f, 1f)
         portraitAlignmentY.value = clamped
         prefs.edit().putFloat(KEY_PORTRAIT_ALIGNMENT_Y, clamped).apply()
+    }
+
+    fun setWaveformScrubberEnabled(value: Boolean) {
+        waveformScrubberEnabled.value = value
+        prefs.edit().putBoolean(KEY_WAVEFORM_SCRUBBER_ENABLED, value).apply()
     }
 
     fun setLiveWaveformEnabled(value: Boolean) {
@@ -2536,6 +2543,7 @@ object AppSettings {
     private const val KEY_BACKGROUND_ZOOM = "background_zoom"
     private const val KEY_PORTRAIT_ALIGNMENT_X = "portrait_alignment_x"
     private const val KEY_PORTRAIT_ALIGNMENT_Y = "portrait_alignment_y"
+    private const val KEY_WAVEFORM_SCRUBBER_ENABLED = "waveform_scrubber_enabled"
     private const val KEY_LIVE_WAVEFORM_ENABLED = "live_waveform_enabled"
     private const val KEY_CUSTOM_PORTRAIT_PATH = "custom_portrait_path"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
