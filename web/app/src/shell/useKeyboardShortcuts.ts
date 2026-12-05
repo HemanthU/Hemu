@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { usePlayer } from '@/state/player';
+import { showToast } from '@/state/toast';
 import { useUi } from '@/state/ui';
 
 /** Typing in a field shouldn't trigger the player. */
@@ -25,7 +26,7 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
 }
 
 /**
- * The web player's shortcuts, which TuneIN matches (report §8): Space
+ * The web player's shortcuts, which Hemu matches (report §8): Space
  * play/pause; ⌘/Ctrl+→ / ← next/previous; ⌘/Ctrl+↑ / ↓ volume; ⌘/Ctrl+F or
  * "/" focuses search; Esc closes the full-screen player, else the side panel.
  */
@@ -43,11 +44,31 @@ export function useKeyboardShortcuts() {
       }
       if (typing(event.target)) return;
 
-      if (event.key === ' ' && !command) {
-        // A focused button already answers Space itself.
-        if ((event.target as HTMLElement | null)?.closest('button, a, [role="slider"]')) return;
+      if (event.code === 'Space' && !command) {
+        if ((event.target as HTMLElement | null)?.closest('[role="menu"], [role="listbox"], [role="option"], [role="slider"]')) return;
         event.preventDefault();
         return player.togglePlay();
+      }
+      if (!command && (event.key === 'm' || event.key === 'M')) {
+        event.preventDefault();
+        player.toggleMute();
+        showToast(usePlayer.getState().muted ? 'Muted' : 'Unmuted');
+        return;
+      }
+      if (!command && event.shiftKey && (event.key === 'f' || event.key === 'F')) {
+        event.preventDefault();
+        const ui = useUi.getState();
+        ui.setFullScreen(!ui.fullScreen);
+        return;
+      }
+      if (!command && !event.shiftKey && (event.key === 'f' || event.key === 'F')) {
+        event.preventDefault();
+        if (document.fullscreenElement) {
+          void document.exitFullscreen().catch(() => {});
+        } else {
+          void document.documentElement.requestFullscreen?.().catch(() => {});
+        }
+        return;
       }
       if (event.key === '/' && !command) {
         event.preventDefault();
@@ -91,7 +112,7 @@ export function useKeyboardShortcuts() {
           return player.setVolume(player.volume - 0.1);
       }
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [navigate]);
 }

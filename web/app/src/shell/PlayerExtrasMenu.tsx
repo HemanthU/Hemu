@@ -2,7 +2,24 @@ import { ChevronLeft, ChevronRight, Download, HardDriveDownload, Moon, MoreHoriz
 import { useCallback, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { usePlayer, type SleepTimerMode } from '@/state/player';
+import { showToast } from '@/state/toast';
 import { toggleMiniWidget } from './miniWidget';
+
+export function saveTrackWithToast(
+  videoId: string,
+  meta: { title: string; artist: string; artworkUrl?: string | null },
+  download: boolean,
+) {
+  showToast(download ? 'Preparing audio download…' : 'Saving track offline…');
+  void import('@/playback/offlineCache')
+    .then((m) => m.cacheAndDownloadTrack(videoId, meta, download))
+    .then(() => {
+      showToast(download ? `Downloading "${meta.title}"` : `Saved "${meta.title}" offline`, 'success');
+    })
+    .catch((err) => {
+      showToast(err instanceof Error ? err.message : 'Offline save failed', 'error', 3500);
+    });
+}
 
 const SLEEP_TIMER_OPTIONS: { mode: SleepTimerMode; label: string; shortLabel?: string }[] = [
   { mode: 'off', label: 'Off' },
@@ -31,6 +48,7 @@ export function SleepTimerChoices({ onDone, onBack }: { onDone: () => void; onBa
           checked={sleepTimerMode === opt.mode}
           onSelect={() => {
             setSleepTimer(opt.mode);
+            showToast(opt.mode === 'off' ? 'Sleep timer turned off' : `Sleep timer set: ${opt.label}`, 'success');
             onDone();
           }}
         >
@@ -70,7 +88,9 @@ export function PlayerControlMenuItems({
         icon={<PictureInPicture2 size={15} />}
         onSelect={() => {
           onClose();
-          void toggleMiniWidget();
+          void toggleMiniWidget().then((opened) => {
+            showToast(opened ? 'Mini player opened' : 'Mini player closed');
+          });
         }}
       >
         Floating Mini Player
@@ -97,12 +117,10 @@ function PlayerMoreMenuItems({ onClose }: { onClose: () => void }) {
             icon={<HardDriveDownload size={15} />}
             onSelect={() => {
               onClose();
-              void import('@/playback/offlineCache').then((m) =>
-                m.cacheAndDownloadTrack(
-                  nowPlaying.videoId,
-                  { title: nowPlaying.title, artist: nowPlaying.artist, artworkUrl: nowPlaying.artworkUrl },
-                  false,
-                ),
+              saveTrackWithToast(
+                nowPlaying.videoId,
+                { title: nowPlaying.title, artist: nowPlaying.artist, artworkUrl: nowPlaying.artworkUrl },
+                false,
               );
             }}
           >
@@ -112,12 +130,10 @@ function PlayerMoreMenuItems({ onClose }: { onClose: () => void }) {
             icon={<Download size={15} />}
             onSelect={() => {
               onClose();
-              void import('@/playback/offlineCache').then((m) =>
-                m.cacheAndDownloadTrack(
-                  nowPlaying.videoId,
-                  { title: nowPlaying.title, artist: nowPlaying.artist, artworkUrl: nowPlaying.artworkUrl },
-                  true,
-                ),
+              saveTrackWithToast(
+                nowPlaying.videoId,
+                { title: nowPlaying.title, artist: nowPlaying.artist, artworkUrl: nowPlaying.artworkUrl },
+                true,
               );
             }}
           >
