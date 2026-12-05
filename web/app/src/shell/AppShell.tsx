@@ -45,13 +45,16 @@ export function AppShell() {
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
+  const customBackground = useUi((s) => s.customBackground);
+  const backgroundOpacity = useUi((s) => s.backgroundOpacity);
+  const backgroundFade = useUi((s) => s.backgroundFade);
 
   let banner = null;
   if (mobile) {
     banner = (
       <Banner
-        title="Hemu is better in the app."
-        detail="Phone browsers can’t run the Hemu extension. The Android app has everything."
+        title="TuneIN is better in the app."
+        detail="Phone browsers can’t run the TuneIN extension. The Android app has everything."
         action={
           <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
             Get the App
@@ -62,7 +65,7 @@ export function AppShell() {
   } else if (extension.state === 'missing' && !bannerDismissed) {
     banner = (
       <Banner
-        title="Play YouTube Music with the Hemu extension."
+        title="Play YouTube Music with the TuneIN extension."
         detail="Playback, YouTube Music sign-in, Spotify and Discord need the extension. Addons and lyrics work without it."
         action={
           <PrefetchLink className={bannerButtonClass} to="/extension">
@@ -83,12 +86,27 @@ export function AppShell() {
           ['--web-navigation-width' as any]: sidebarCollapsed ? '72px' : '260px',
         }}
       >
+        {customBackground && (
+          <div className="pointer-events-none fixed inset-0 z-0 overflow-hidden" aria-hidden="true">
+            <img
+              src={customBackground}
+              alt=""
+              className="size-full object-cover transition-opacity duration-300"
+              style={{ opacity: backgroundOpacity }}
+            />
+            {backgroundFade && (
+              <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/40 to-black/75 transition-opacity duration-300" />
+            )}
+          </div>
+        )}
         <Sidebar />
         <MobileTopBar />
         {/* The page scrolls under the fixed sidebar and the floating player. */}
         <main
           id="scrollable-page"
-          className="absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) [scrollbar-gutter:stable] data-tint:bg-(--page-tint) data-tint:transition-[background-color,padding-left] data-tint:duration-300 data-tint:ease-panel max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0 transition-[padding-left] duration-300 ease-panel"
+          className={`absolute inset-0 overflow-x-hidden overflow-y-auto pl-(--web-navigation-width) [scrollbar-gutter:stable] ${
+            customBackground ? '' : 'data-tint:bg-(--page-tint) '
+          }data-tint:transition-[background-color,padding-left] data-tint:duration-300 data-tint:ease-panel max-sm:pt-(--mobile-top-bar-height) max-sm:pl-0 transition-[padding-left] duration-300 ease-panel`}
         >
           <div className="sticky top-0 z-20 flex items-center gap-2 px-6 pt-3 pb-1 pointer-events-none max-sm:hidden">
             <button

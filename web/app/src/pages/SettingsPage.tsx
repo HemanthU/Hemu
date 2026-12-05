@@ -1,5 +1,5 @@
-import { ChevronRight, Users } from 'lucide-react';
-import { lazy, Suspense, useState, type ComponentType, type ReactNode } from 'react';
+import { ChevronRight, ImagePlus, Users, X } from 'lucide-react';
+import { lazy, Suspense, useRef, useState, type ChangeEvent, type ComponentType, type ReactNode } from 'react';
 import { MdOutlineExtension } from 'react-icons/md';
 import { SiApplemusic, SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import { PageHeader } from '@/components/PageHeader';
@@ -81,6 +81,24 @@ export default function SettingsPage() {
   const setTheme = useUi((s) => s.setTheme);
   const glassMorphism = useUi((s) => s.glassMorphism);
   const setGlassMorphism = useUi((s) => s.setGlassMorphism);
+  const customBackground = useUi((s) => s.customBackground);
+  const setCustomBackground = useUi((s) => s.setCustomBackground);
+  const backgroundOpacity = useUi((s) => s.backgroundOpacity);
+  const setBackgroundOpacity = useUi((s) => s.setBackgroundOpacity);
+  const backgroundFade = useUi((s) => s.backgroundFade);
+  const setBackgroundFade = useUi((s) => s.setBackgroundFade);
+  const bgFileRef = useRef<HTMLInputElement>(null);
+
+  const onPickBackground = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') setCustomBackground(reader.result);
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
   const [lyrics, setLyrics] = useState(false);
   const present = extension.state === 'present';
   const discordText =
@@ -183,6 +201,77 @@ export default function SettingsPage() {
             checked={glassMorphism}
             onChange={setGlassMorphism}
           />
+          <div className={settingsUi.row}>
+            <div className={settingsUi.rowText}>
+              <span>Custom Background</span>
+              <span className={settingsUi.rowDetail}>Set a custom wallpaper image behind the player.</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input ref={bgFileRef} type="file" accept="image/*" className="hidden" onChange={onPickBackground} />
+              {customBackground && (
+                <>
+                  <img
+                    src={customBackground}
+                    alt="Background preview"
+                    className="h-8 w-12 rounded-md object-cover border border-white/15 shadow-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setCustomBackground(null)}
+                    aria-label="Clear custom background"
+                    title="Clear background"
+                    className="grid size-8 place-items-center rounded-lg bg-white/10 hover:bg-white/20 text-secondary hover:text-primary transition cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                </>
+              )}
+              <button
+                type="button"
+                onClick={() => bgFileRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 hover:bg-white/20 px-3 py-1.5 text-xs font-semibold text-primary transition active:scale-95 cursor-pointer"
+              >
+                <ImagePlus size={14} />
+                <span>{customBackground ? 'Change' : 'Choose Image'}</span>
+              </button>
+            </div>
+          </div>
+          {customBackground && (
+            <>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Background Opacity</span>
+                  <span className={settingsUi.rowDetail}>Slide left to right to adjust wallpaper visibility.</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={5}
+                    max={100}
+                    step={1}
+                    value={Math.round(backgroundOpacity * 100)}
+                    onChange={(e) => setBackgroundOpacity(Number(e.target.value) / 100)}
+                    aria-label="Background Opacity"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${Math.round(
+                        backgroundOpacity * 100,
+                      )}%, rgba(255,255,255,0.16) ${Math.round(backgroundOpacity * 100)}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {Math.round(backgroundOpacity * 100)}%
+                  </span>
+                </div>
+              </div>
+              <Toggle
+                label="Background Fade Layer"
+                detail="Add a subtle dark gradient veil over the background for higher text contrast. Turn off for full clarity."
+                checked={backgroundFade}
+                onChange={setBackgroundFade}
+              />
+            </>
+          )}
         </section>
 
         <h2 className={settingsUi.sectionHeader}>Playback</h2>
