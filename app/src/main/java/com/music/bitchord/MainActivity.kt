@@ -653,7 +653,11 @@ private fun NowPlayingSheetHost(
     } else {
         playerSong
     }
-    CompositionLocalProvider(LocalPlayerDock provides activeDock) {
+    val liveWaveform by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
+    CompositionLocalProvider(
+        LocalPlayerDock provides activeDock,
+        com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveform,
+    ) {
         activeSong?.let { s -> nowPlaying(s) }
     }
 }
@@ -3178,10 +3182,12 @@ private fun BitChordApp(
                 val bgFade = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
                 val bgBright = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
                 val bgZoom = AppSettings.backgroundZoom.collectAsStateWithLifecycle().value
+                val bgAlignY = AppSettings.portraitAlignmentY.collectAsStateWithLifecycle().value
                 com.music.bitchord.ui.screens.PortraitBackgroundLayer(
                     showBackgroundPortrait = showBg,
                     backgroundPortraitOpacity = bgOpacity,
                     portraitAlignmentX = bgAlignX,
+                    portraitAlignmentY = bgAlignY,
                     portraitModel = bgModel,
                     backgroundFadeEnabled = bgFade,
                     backgroundBrightness = bgBright,

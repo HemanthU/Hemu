@@ -229,6 +229,7 @@ internal fun PlayerScrubber(
     onScrubFinished: () -> Unit,
     waveformBars: Boolean = true,
     trackSeed: Int = 0,
+    isPlaying: Boolean = false,
     centerLabel: @Composable BoxScope.() -> Unit = {},
 ) {
     val shown = shown()
@@ -258,6 +259,7 @@ internal fun PlayerScrubber(
             markerColor = ink?.marker ?: Color.White.copy(alpha = 0.5f),
             waveformBars = waveformBars,
             trackSeed = trackSeed,
+            isPlaying = isPlaying,
         )
         Box(
             modifier = Modifier

@@ -2311,6 +2311,7 @@ fun NowPlayingScreen(
                             onScrubFinished = onScrubFinished,
                             waveformBars = true,
                             trackSeed = (song.videoId + song.title).hashCode(),
+                            isPlaying = isPlaying,
                         ) {
                             PlaybackQualityLabel(
                                 song = song,
@@ -2592,6 +2593,7 @@ fun NowPlayingScreen(
                                     onScrubFinished = onScrubFinished,
                                     waveformBars = true,
                                     trackSeed = (song.videoId + song.title).hashCode(),
+                                    isPlaying = isPlaying,
                                 ) {
                                     PlaybackQualityLabel(
                                         song = song,
@@ -4651,6 +4653,7 @@ fun NowPlayingScreen(
                         onScrubFinished = onScrubFinished,
                         waveformBars = true,
                         trackSeed = (song.videoId + song.title).hashCode(),
+                        isPlaying = isPlaying,
                     ) {
                         PlaybackQualityLabel(
                             song = song,
