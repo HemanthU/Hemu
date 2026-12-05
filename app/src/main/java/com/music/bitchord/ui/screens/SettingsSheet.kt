@@ -1147,6 +1147,8 @@ fun SettingsScreen(
 
         val waveformScrubberEnabled by AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
         val liveWaveformEnabled by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
+        val settingsContext = LocalContext.current
+        val settingsScope = rememberCoroutineScope()
 
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
             val themeTitle = stringResource(R.string.theme)
