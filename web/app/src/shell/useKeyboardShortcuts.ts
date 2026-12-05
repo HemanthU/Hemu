@@ -34,9 +34,26 @@ export function useKeyboardShortcuts() {
   const navigate = useNavigate();
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || event.altKey) return;
+      if (event.defaultPrevented) return;
       const player = usePlayer.getState();
       const command = event.metaKey || event.ctrlKey;
+
+      if (event.altKey && !command) {
+        if (event.code === 'Space') {
+          event.preventDefault();
+          return player.togglePlay();
+        }
+        if (event.key === ',' || event.code === 'Comma') {
+          event.preventDefault();
+          return player.previous();
+        }
+        if (event.key === '.' || event.code === 'Period') {
+          event.preventDefault();
+          return player.next();
+        }
+        return;
+      }
+      if (event.altKey) return;
 
       if (command && (event.key === 'f' || event.key === 'F')) {
         event.preventDefault();

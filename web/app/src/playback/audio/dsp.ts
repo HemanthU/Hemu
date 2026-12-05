@@ -107,6 +107,8 @@ function dbToGain(db: number): number {
 export class AudioDspChain {
   readonly input: GainNode;
   readonly output: GainNode;
+  readonly analyser: AnalyserNode;
+  private spectrumBuf: Uint8Array<ArrayBuffer>;
   private readonly ctx: AudioContext;
   private readonly preamp: GainNode;
   private readonly graphicBands: BiquadFilterNode[];
@@ -129,6 +131,9 @@ export class AudioDspChain {
     });
     this.makeupGain = new GainNode(ctx, { gain: 1 });
     this.output = new GainNode(ctx, { gain: 1 });
+    this.analyser = new AnalyserNode(ctx, { fftSize: 128, smoothingTimeConstant: 0.72 });
+    this.spectrumBuf = new Uint8Array(this.analyser.frequencyBinCount);
+    this.output.connect(this.analyser);
 
     this.graphicBands = EQ_BANDS_HZ.map((freq, idx) => {
       const filter = new BiquadFilterNode(ctx, {
@@ -142,6 +147,21 @@ export class AudioDspChain {
 
     this.input.connect(this.preamp);
     this.wireChain(false);
+  }
+
+  /** Returns normalized (0..1) frequency levels across [bands] buckets. */
+  getSpectrum(bands = 32): number[] {
+    this.analyser.getByteFrequencyData(this.spectrumBuf);
+    const out: number[] = new Array(bands);
+    const maxBin = Math.min(this.spectrumBuf.length, 48);
+    for (let i = 0; i < bands; i++) {
+      const start = Math.floor((i / bands) * maxBin);
+      const end = Math.max(start + 1, Math.floor(((i + 1) / bands) * maxBin));
+      let sum = 0;
+      for (let b = start; b < end; b++) sum += this.spectrumBuf[b] ?? 0;
+      out[i] = Math.min(1, sum / ((end - start) * 255));
+    }
+    return out;
   }
 
   private wireChain(compressorEnabled: boolean) {

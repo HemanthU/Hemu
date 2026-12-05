@@ -42,6 +42,9 @@ interface UiState {
   /** Background brightness multiplier (0.3 to 1.5). */
   backgroundBrightness: number;
   setBackgroundBrightness: (brightness: number) => void;
+  /** Real-time audio-reactive waveform bars in Mini Player and Full-Screen Player. */
+  reactiveWaveform: boolean;
+  setReactiveWaveform: (enabled: boolean) => void;
 }
 
 export const CURATED_WALLPAPERS: { id: string; name: string; preview: string; url: string }[] = [
@@ -190,6 +193,13 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem(BG_BRIGHTNESS_KEY, String(backgroundBrightness));
     } catch {}
     set({ backgroundBrightness });
+  },
+  reactiveWaveform: typeof localStorage === 'undefined' ? true : localStorage.getItem('hemu:reactive-waveform') !== '0',
+  setReactiveWaveform: (reactiveWaveform) => {
+    try {
+      localStorage.setItem('hemu:reactive-waveform', reactiveWaveform ? '1' : '0');
+    } catch {}
+    set({ reactiveWaveform });
   },
 }));
 

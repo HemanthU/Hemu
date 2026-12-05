@@ -1,5 +1,6 @@
 import { artworkAtPixels } from '@/lib/artwork';
-import { getAudio, getPlayhead, usePlayer } from '@/state/player';
+import { getAudio, getAudioSpectrum, getPlayhead, usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
 
 let activePipWindow: Window | null = null;
 let unsubscribe: (() => void) | null = null;
@@ -119,6 +120,9 @@ function pushNativeState() {
   const { nowPlaying, status } = usePlayer.getState();
   const { current, duration } = getTiming();
   const isPlaying = status === 'playing' || status === 'buffering';
+  const reactive = isPlaying && useUi.getState().reactiveWaveform;
+  const spectrum = reactive ? getAudioSpectrum(32) : null;
+  const levels = spectrum ? spectrum.map((v) => Math.round(16 + v * 84)) : null;
   void fetch('/_bridge/mini/state', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -129,6 +133,7 @@ function pushNativeState() {
       playing: isPlaying,
       currentSec: current,
       durationSec: duration,
+      levels,
     }),
   })
     .then(async (res) => {
@@ -146,7 +151,7 @@ function startNativeSync() {
     nativeUnsub = usePlayer.subscribe(() => pushNativeState());
   }
   if (nativeSyncTimer === null) {
-    nativeSyncTimer = window.setInterval(() => pushNativeState(), 450);
+    nativeSyncTimer = window.setInterval(() => pushNativeState(), 120);
   }
 }
 
@@ -166,9 +171,12 @@ function updateWaveform(win: Window) {
   const remEl = win.document.getElementById('mw-rem');
   if (!barsWrap) return;
 
+  const { status } = usePlayer.getState();
   const { current, duration } = getTiming();
   const pct = duration > 0 ? Math.min(1, Math.max(0, current / duration)) : 0;
   const cutoff = Math.floor(pct * WAVE_HEIGHTS.length);
+  const reactive = (status === 'playing' || status === 'buffering') && useUi.getState().reactiveWaveform;
+  const spectrum = reactive ? getAudioSpectrum(WAVE_HEIGHTS.length) : null;
 
   const bars = barsWrap.children;
   for (let i = 0; i < bars.length; i++) {
@@ -176,6 +184,9 @@ function updateWaveform(win: Window) {
     bar.style.background = i <= cutoff && duration > 0
       ? 'rgba(255, 255, 255, 0.92)'
       : 'rgba(255, 255, 255, 0.24)';
+    const baseH = WAVE_HEIGHTS[i] ?? 40;
+    const h = spectrum ? Math.round(Math.max(18, Math.min(100, baseH * 0.35 + (spectrum[i] ?? 0) * 90))) : baseH;
+    bar.style.height = `${h}%`;
   }
 
   if (elapsedEl) elapsedEl.textContent = formatClock(current);
@@ -405,7 +416,7 @@ export async function toggleMiniWidget(): Promise<boolean> {
   });
   progressTimer = window.setInterval(() => {
     if (!win.closed) updateWaveform(win);
-  }, 400);
+  }, 120);
   win.addEventListener('pagehide', () => {
     activePipWindow = null;
     unsubscribe?.();

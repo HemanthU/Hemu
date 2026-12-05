@@ -204,6 +204,17 @@ export function getMixBeat(): { phase: number | null } | null {
   return graph?.dj.mixBeat() ?? null;
 }
 
+/** Live audio spectrum levels (0..1) from the Web Audio AnalyserNode, if active. */
+export function getAudioSpectrum(bands = 32): number[] | null {
+  if (graph) return graph.dsp.getSpectrum(bands);
+  if (decks && usePlayer.getState().status === 'playing') {
+    void ensureAutomix().then((g) => {
+      if (g) void g.ctx.resume();
+    });
+  }
+  return null;
+}
+
 function getDecks(): Promise<Deck[]> {
   decksPromise ??= (async () => {
     // Shaka, YouTube.js and googlevideo are the heavy part of the app; they
@@ -837,7 +848,16 @@ type NextPlan = { kind: 'repeat-one' } | { kind: 'index'; queue: QueueEntry[]; i
 function planNext(auto: boolean): NextPlan | null {
   const { queue, index, repeat } = usePlayer.getState();
   if (auto && repeat === 'one') return { kind: 'repeat-one' };
-  if (index + 1 < queue.length) return { kind: 'index', queue, index: index + 1 };
+  const filter = useContentFilter.getState();
+  if (index + 1 < queue.length) {
+    let nextIdx = index + 1;
+    if (filter.autoSkipDisliked && filter.dislikedIds.length > 0) {
+      while (nextIdx < queue.length && filter.dislikedIds.includes(queue[nextIdx]!.track.videoId)) {
+        nextIdx++;
+      }
+    }
+    if (nextIdx < queue.length) return { kind: 'index', queue, index: nextIdx };
+  }
   if (repeat !== 'off' && queue.length) {
     // Round again: the hand-queued tracks have had their turn; the context repeats.
     const tiers = queue.map((e) => e.tier);
@@ -928,8 +948,13 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
       const { fetchRadio } = await import('@/data/music/api');
       const { candidates, seedIsVideo } = await fetchRadio(seed.videoId);
       const filter = useContentFilter.getState();
-      const filtered = candidates.filter((c) => isTrackAllowed(c.track, filter));
       const current = usePlayer.getState();
+      const seenIds = filter.autoSkipDuplicates ? new Set(current.queue.map((e) => e.track.videoId)) : null;
+      const filtered = candidates.filter((c) => {
+        if (!isTrackAllowed(c.track, filter)) return false;
+        if (seenIds && seenIds.has(c.track.videoId)) return false;
+        return true;
+      });
       const extra = extendStation(
         current.queue.map((e) => e.track),
         filtered,

@@ -4,11 +4,17 @@ import type { MusicItem, Track } from '@/data/music/types';
 export interface ContentFilterSettings {
   hideExplicit: boolean;
   hideAiGenerated: boolean;
+  autoSkipDuplicates: boolean;
+  autoSkipDisliked: boolean;
+  dislikedIds: string[];
 }
 
 interface ContentFilterState extends ContentFilterSettings {
   setHideExplicit: (on: boolean) => void;
   setHideAiGenerated: (on: boolean) => void;
+  setAutoSkipDuplicates: (on: boolean) => void;
+  setAutoSkipDisliked: (on: boolean) => void;
+  toggleDislikeTrack: (videoId: string) => boolean;
 }
 
 const STORAGE_KEY = 'hemu:content-filter';
@@ -19,14 +25,26 @@ function load(): ContentFilterSettings {
     return {
       hideExplicit: Boolean(parsed.hideExplicit),
       hideAiGenerated: Boolean(parsed.hideAiGenerated),
+      autoSkipDuplicates: parsed.autoSkipDuplicates !== undefined ? Boolean(parsed.autoSkipDuplicates) : true,
+      autoSkipDisliked: parsed.autoSkipDisliked !== undefined ? Boolean(parsed.autoSkipDisliked) : true,
+      dislikedIds: Array.isArray(parsed.dislikedIds) ? parsed.dislikedIds.filter((x): x is string => typeof x === 'string') : [],
     };
   } catch {
-    return { hideExplicit: false, hideAiGenerated: false };
+    return { hideExplicit: false, hideAiGenerated: false, autoSkipDuplicates: true, autoSkipDisliked: true, dislikedIds: [] };
   }
 }
 
 function save(s: ContentFilterSettings) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify({ hideExplicit: s.hideExplicit, hideAiGenerated: s.hideAiGenerated }));
+  localStorage.setItem(
+    STORAGE_KEY,
+    JSON.stringify({
+      hideExplicit: s.hideExplicit,
+      hideAiGenerated: s.hideAiGenerated,
+      autoSkipDuplicates: s.autoSkipDuplicates,
+      autoSkipDisliked: s.autoSkipDisliked,
+      dislikedIds: s.dislikedIds,
+    }),
+  );
 }
 
 export const useContentFilter = create<ContentFilterState>((set, get) => ({
@@ -38,6 +56,22 @@ export const useContentFilter = create<ContentFilterState>((set, get) => ({
   setHideAiGenerated(hideAiGenerated) {
     set({ hideAiGenerated });
     save(get());
+  },
+  setAutoSkipDuplicates(autoSkipDuplicates) {
+    set({ autoSkipDuplicates });
+    save(get());
+  },
+  setAutoSkipDisliked(autoSkipDisliked) {
+    set({ autoSkipDisliked });
+    save(get());
+  },
+  toggleDislikeTrack(videoId) {
+    const cur = get().dislikedIds;
+    const exists = cur.includes(videoId);
+    const dislikedIds = exists ? cur.filter((id) => id !== videoId) : [...cur.slice(-199), videoId];
+    set({ dislikedIds });
+    save(get());
+    return !exists;
   },
 }));
 
@@ -51,7 +85,8 @@ export function looksAiGenerated(text: string): boolean {
   return AI_PATTERNS.some((re) => re.test(text));
 }
 
-export function isTrackAllowed(track: Pick<Track, 'title' | 'artists' | 'explicit'>, filter: ContentFilterSettings): boolean {
+export function isTrackAllowed(track: Pick<Track, 'videoId' | 'title' | 'artists' | 'explicit'>, filter: ContentFilterSettings): boolean {
+  if (filter.autoSkipDisliked && filter.dislikedIds.includes(track.videoId)) return false;
   if (filter.hideExplicit && track.explicit) return false;
   if (filter.hideAiGenerated) {
     const combined = `${track.title} ${track.artists.map((a) => a.name).join(' ')}`;
