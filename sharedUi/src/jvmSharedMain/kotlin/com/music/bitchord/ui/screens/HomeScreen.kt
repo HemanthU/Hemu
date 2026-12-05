@@ -114,7 +114,6 @@ private fun List<ShelfItem>.playingItemMatcher(song: Song?): (ShelfItem) -> Bool
     return { it == byName }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PortraitBackgroundLayer(
     showBackgroundPortrait: Boolean,
@@ -168,6 +167,7 @@ fun PortraitBackgroundLayer(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreen(
     state: UiState<List<HomeShelf>>,
