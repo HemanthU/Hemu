@@ -653,7 +653,11 @@ private fun NowPlayingSheetHost(
     } else {
         playerSong
     }
-    CompositionLocalProvider(LocalPlayerDock provides activeDock) {
+    val liveWaveform by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
+    CompositionLocalProvider(
+        LocalPlayerDock provides activeDock,
+        com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveform,
+    ) {
         activeSong?.let { s -> nowPlaying(s) }
     }
 }
@@ -3280,18 +3284,22 @@ private fun BitChordApp(
                 val bgFadeEnabled = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
                 val bgBrightness = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
                 val bgZoom = AppSettings.backgroundZoom.collectAsStateWithLifecycle().value
+                val bgAlignY = AppSettings.portraitAlignmentY.collectAsStateWithLifecycle().value
                 if (globalPortrait.showBackground && globalPortrait.model != null) {
                     val brightMatrix = androidx.compose.ui.graphics.ColorMatrix().apply {
                         setToScale(bgBrightness, bgBrightness, bgBrightness, 1f)
                     }
-                    val totalScale = kotlin.math.max(if (globalPortrait.alignmentX != 0.5f) 1.35f else 1f, bgZoom)
+                    val totalScale = kotlin.math.max(
+                        if (globalPortrait.alignmentX != 0.5f || bgAlignY != 0.5f) 1.35f else 1f,
+                        bgZoom,
+                    )
                     coil3.compose.AsyncImage(
                         model = globalPortrait.model,
                         contentDescription = null,
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         alignment = androidx.compose.ui.BiasAlignment(
                             (globalPortrait.alignmentX * 2f - 1f).coerceIn(-1f, 1f),
-                            -0.2f,
+                            (bgAlignY * 2f - 1f).coerceIn(-1f, 1f),
                         ),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(brightMatrix),
                         modifier = Modifier
@@ -3301,6 +3309,7 @@ private fun BitChordApp(
                                 scaleX = totalScale
                                 scaleY = totalScale
                                 translationX = (0.5f - globalPortrait.alignmentX) * size.width * (totalScale - 1f)
+                                translationY = (0.5f - bgAlignY) * size.height * (totalScale - 1f)
                             },
                     )
                     if (bgFadeEnabled) {
