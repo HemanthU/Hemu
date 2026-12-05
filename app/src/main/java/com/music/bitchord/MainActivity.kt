@@ -3276,6 +3276,32 @@ private fun BitChordApp(
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                val globalPortrait = rememberPortraitSettingsState()
+                if (globalPortrait.showBackground && globalPortrait.model != null) {
+                    coil3.compose.AsyncImage(
+                        model = globalPortrait.model,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        alignment = androidx.compose.ui.BiasAlignment(
+                            (globalPortrait.alignmentX * 2f - 1f).coerceIn(-1f, 1f),
+                            -0.2f,
+                        ),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = globalPortrait.opacity.coerceIn(0.05f, 0.45f) },
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color.Transparent,
+                                    0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                    1f to MaterialTheme.colorScheme.background,
+                                ),
+                            ),
+                    )
+                }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
@@ -3838,7 +3864,7 @@ private fun BitChordApp(
                                     title = stringResource(R.string.listen_now),
                                     signedIn = signedIn,
                                     showHeaderPortrait = portrait.showHeader,
-                                    showBackgroundPortrait = portrait.showBackground,
+                                    showBackgroundPortrait = false,
                                     backgroundPortraitOpacity = portrait.opacity,
                                     portraitAlignmentX = portrait.alignmentX,
                                     portraitModel = portrait.model,
