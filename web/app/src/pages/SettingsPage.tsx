@@ -98,6 +98,8 @@ export default function SettingsPage() {
   const setBackgroundBrightness = useUi((s) => s.setBackgroundBrightness);
   const backgroundPositionX = useUi((s) => s.backgroundPositionX);
   const setBackgroundPositionX = useUi((s) => s.setBackgroundPositionX);
+  const backgroundZoom = useUi((s) => s.backgroundZoom);
+  const setBackgroundZoom = useUi((s) => s.setBackgroundZoom);
   const bgFileRef = useRef<HTMLInputElement>(null);
 
   const onPickBackground = (e: ChangeEvent<HTMLInputElement>) => {
@@ -352,6 +354,30 @@ export default function SettingsPage() {
                   />
                   <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
                     {backgroundPositionX}%
+                  </span>
+                </div>
+              </div>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Photo Zoom / Crop</span>
+                  <span className={settingsUi.rowDetail}>Zoom in to crop and pan the background photo (100%–200%).</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={100}
+                    max={200}
+                    step={5}
+                    value={backgroundZoom}
+                    onChange={(e) => setBackgroundZoom(Number(e.target.value))}
+                    aria-label="Photo Zoom"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${backgroundZoom - 100}%, rgba(255,255,255,0.16) ${backgroundZoom - 100}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {backgroundZoom}%
                   </span>
                 </div>
               </div>

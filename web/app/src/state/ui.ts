@@ -45,6 +45,9 @@ interface UiState {
   /** Horizontal focal position of the background photo (0% left to 100% right). */
   backgroundPositionX: number;
   setBackgroundPositionX: (posX: number) => void;
+  /** Zoom/crop scale of the background photo (100% to 200%). */
+  backgroundZoom: number;
+  setBackgroundZoom: (zoom: number) => void;
   /** Real-time audio-reactive waveform bars in Mini Player and Full-Screen Player. */
   reactiveWaveform: boolean;
   setReactiveWaveform: (enabled: boolean) => void;
@@ -208,6 +211,18 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem('hemu:bg-pos-x', String(backgroundPositionX));
     } catch {}
     set({ backgroundPositionX });
+  },
+  backgroundZoom: (() => {
+    if (typeof localStorage === 'undefined') return 100;
+    const raw = Number(localStorage.getItem('hemu:bg-zoom'));
+    return Number.isFinite(raw) && raw >= 100 && raw <= 200 ? raw : 100;
+  })(),
+  setBackgroundZoom: (zoom) => {
+    const backgroundZoom = Math.min(200, Math.max(100, Math.round(zoom)));
+    try {
+      localStorage.setItem('hemu:bg-zoom', String(backgroundZoom));
+    } catch {}
+    set({ backgroundZoom });
   },
   reactiveWaveform: typeof localStorage === 'undefined' ? true : localStorage.getItem('hemu:reactive-waveform') !== '0',
   setReactiveWaveform: (reactiveWaveform) => {

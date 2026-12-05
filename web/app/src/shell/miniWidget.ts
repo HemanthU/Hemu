@@ -129,13 +129,14 @@ function pushNativeState() {
         return Math.round(Math.min(100, Math.max(18, baseH * (0.55 + 0.55 * energy))));
       })
     : null;
+  const hiResArt = nowPlaying?.artworkUrl ? artworkAtPixels(nowPlaying.artworkUrl, 512) : '';
   void fetch('/_bridge/mini/state', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       title: nowPlaying?.title || 'Nothing Playing',
       artist: nowPlaying?.artist || 'Select a song to play',
-      artworkUrl: nowPlaying?.artworkUrl || '',
+      artworkUrl: hiResArt,
       playing: isPlaying,
       currentSec: current,
       durationSec: duration,

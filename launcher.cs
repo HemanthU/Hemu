@@ -53,6 +53,9 @@ class Program {
     [DllImport("user32.dll")]
     private static extern short GetAsyncKeyState(int vKey);
 
+    [DllImport("user32.dll")]
+    private static extern bool SetProcessDPIAware();
+
     [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
     private static extern IntPtr GetModuleHandle(string lpModuleName);
 
@@ -163,22 +166,32 @@ class Program {
         private readonly Rectangle playRect = new Rectangle(326, 36, 36, 36);
         private readonly Rectangle nextRect = new Rectangle(368, 39, 30, 30);
         private readonly Rectangle closeRect = new Rectangle(396, 8, 16, 16);
+        private readonly float uiScale = 1f;
 
         private static readonly int[] WaveHeights = {
             34, 56, 42, 74, 50, 88, 60, 92, 46, 70, 84, 52, 78, 38, 90, 62,
             96, 70, 48, 82, 56, 74, 42, 88, 60, 48, 76, 38, 66, 52, 78, 44
         };
 
+        private static float GetDpiScale() {
+            try {
+                using (Graphics g = Graphics.FromHwnd(IntPtr.Zero)) {
+                    return Math.Max(1f, Math.Min(2.5f, g.DpiX / 96f));
+                }
+            } catch { return 1f; }
+        }
+
         public MiniPlayerForm() {
+            this.uiScale = GetDpiScale();
             this.FormBorderStyle = FormBorderStyle.None;
             this.TopMost = true;
             this.ShowInTaskbar = false;
             this.DoubleBuffered = true;
-            this.ClientSize = new Size(420, 108);
+            this.ClientSize = new Size((int)Math.Round(420 * uiScale), (int)Math.Round(108 * uiScale));
             this.StartPosition = FormStartPosition.Manual;
             Rectangle wa = Screen.PrimaryScreen.WorkingArea;
-            this.Location = new Point(wa.Right - 440, wa.Bottom - 128);
-            using (GraphicsPath p = RoundedRect(new Rectangle(0, 0, this.Width, this.Height), 20)) {
+            this.Location = new Point(wa.Right - this.Width - 20, wa.Bottom - this.Height - 20);
+            using (GraphicsPath p = RoundedRect(new Rectangle(0, 0, this.Width, this.Height), (int)Math.Round(20 * uiScale))) {
                 this.Region = new Region(p);
             }
         }
@@ -229,12 +242,20 @@ class Program {
                 using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
                 using (Stream s = resp.GetResponseStream())
                 using (Image raw = Image.FromStream(s)) {
-                    Bitmap bmp = new Bitmap(raw, new Size(72, 72));
+                    int targetSize = Math.Min(512, Math.Max(256, Math.Max(raw.Width, raw.Height)));
+                    Bitmap bmp = new Bitmap(targetSize, targetSize);
+                    using (Graphics cg = Graphics.FromImage(bmp)) {
+                        cg.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                        cg.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                        cg.CompositingQuality = CompositingQuality.HighQuality;
+                        cg.DrawImage(raw, 0, 0, targetSize, targetSize);
+                    }
                     int sr = 0, sg = 0, sb = 0, count = 0;
                     int ar = 130, ag = 145, ab = 175;
                     double bestSat = -1;
-                    for (int y = 0; y < bmp.Height; y += 4) {
-                        for (int x = 0; x < bmp.Width; x += 4) {
+                    int step = Math.Max(4, bmp.Width / 24);
+                    for (int y = 0; y < bmp.Height; y += step) {
+                        for (int x = 0; x < bmp.Width; x += step) {
                             Color c = bmp.GetPixel(x, y);
                             sr += c.R; sg += c.G; sb += c.B; count++;
                             int mx = Math.Max(c.R, Math.Max(c.G, c.B));
@@ -277,16 +298,20 @@ class Program {
         protected override void OnPaint(PaintEventArgs e) {
             Graphics g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.CompositingQuality = CompositingQuality.HighQuality;
+            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+            g.ScaleTransform(uiScale, uiScale);
 
-            Rectangle full = new Rectangle(0, 0, this.Width, this.Height);
+            Rectangle full = new Rectangle(0, 0, 420, 108);
             using (LinearGradientBrush bg = new LinearGradientBrush(full, bgLeft, bgRight, 15f)) {
                 g.FillRectangle(bg, full);
             }
-            using (LinearGradientBrush sheen = new LinearGradientBrush(new Rectangle(0, 0, this.Width, 54), Color.FromArgb(30, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f)) {
-                g.FillRectangle(sheen, 0, 0, this.Width, 54);
+            using (LinearGradientBrush sheen = new LinearGradientBrush(new Rectangle(0, 0, 420, 54), Color.FromArgb(30, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f)) {
+                g.FillRectangle(sheen, 0, 0, 420, 54);
             }
-            using (GraphicsPath borderPath = RoundedRect(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 20))
+            using (GraphicsPath borderPath = RoundedRect(new Rectangle(0, 0, 419, 107), 20))
             using (Pen borderPen = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) {
                 g.DrawPath(borderPen, borderPath);
             }
@@ -385,15 +410,16 @@ class Program {
 
         protected override void OnMouseDown(MouseEventArgs e) {
             if (e.Button != MouseButtons.Left) return;
-            if (closeRect.Contains(e.Location)) {
+            Point pt = new Point((int)(e.X / uiScale), (int)(e.Y / uiScale));
+            if (closeRect.Contains(pt)) {
                 this.Hide();
                 return;
             }
-            if (prevRect.Contains(e.Location)) { PushCommand("prev"); return; }
-            if (playRect.Contains(e.Location)) { PushCommand("toggle"); return; }
-            if (nextRect.Contains(e.Location)) { PushCommand("next"); return; }
-            if (waveRect.Contains(e.Location) && durationSec > 0) {
-                double ratio = Math.Min(1.0, Math.Max(0.0, (double)(e.X - waveRect.X) / waveRect.Width));
+            if (prevRect.Contains(pt)) { PushCommand("prev"); return; }
+            if (playRect.Contains(pt)) { PushCommand("toggle"); return; }
+            if (nextRect.Contains(pt)) { PushCommand("next"); return; }
+            if (waveRect.Contains(pt) && durationSec > 0) {
+                double ratio = Math.Min(1.0, Math.Max(0.0, (double)(pt.X - waveRect.X) / waveRect.Width));
                 double target = ratio * durationSec;
                 currentSec = target;
                 this.Invalidate();
@@ -446,6 +472,7 @@ class Program {
 
     [STAThread]
     static void Main() {
+        try { SetProcessDPIAware(); } catch { }
         baseDir = AppDomain.CurrentDomain.BaseDirectory;
         logFile = Path.Combine(baseDir, "tunein.log");
         Log("=== TuneIN starting ===");
