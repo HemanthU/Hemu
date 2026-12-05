@@ -2949,12 +2949,17 @@ internal fun SettingsGroup(
     } else {
         Spacer(Modifier.height(topSpacing))
     }
+    val hasBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = GROUP_INSET)
             .clip(GroupShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(
+                MaterialTheme.colorScheme.surfaceVariant.copy(
+                    alpha = if (hasBackgroundPortrait) 0.72f else 1f,
+                ),
+            ),
     ) {
         content()
     }
