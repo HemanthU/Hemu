@@ -43,6 +43,7 @@ export interface NowPlaying {
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'error';
 export type RepeatMode = 'off' | 'all' | 'one';
+export type SleepTimerMode = 'off' | '15m' | '30m' | '45m' | '60m' | 'end-of-track';
 
 /** Crossfade lengths offered, in seconds; 0 is off. */
 export const CROSSFADE_CHOICES = [0, 3, 6, 9, 12] as const;
@@ -84,6 +85,9 @@ interface PlayerState extends Settings {
   automixState: AutoDJSnapshot | null;
   /** A loop mix is playing from its decks: read the position from getPlayhead(), not the element. */
   mixing: boolean;
+  sleepTimerMode: SleepTimerMode;
+  sleepTimerEnd: number | null;
+  setSleepTimer: (mode: SleepTimerMode) => void;
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
   playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
@@ -471,6 +475,26 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   deck: 0,
   automixState: null,
   mixing: false,
+  sleepTimerMode: 'off',
+  sleepTimerEnd: null,
+
+  setSleepTimer(mode) {
+    if (sleepTimerHandle) {
+      clearTimeout(sleepTimerHandle);
+      sleepTimerHandle = null;
+    }
+    const mins = mode === '15m' ? 15 : mode === '30m' ? 30 : mode === '45m' ? 45 : mode === '60m' ? 60 : 0;
+    if (mins > 0) {
+      const endAt = Date.now() + mins * 60_000;
+      set({ sleepTimerMode: mode, sleepTimerEnd: endAt });
+      sleepTimerHandle = setTimeout(() => {
+        sleepTimerHandle = null;
+        fadeOutAndPause();
+      }, mins * 60_000);
+    } else {
+      set({ sleepTimerMode: mode, sleepTimerEnd: null });
+    }
+  },
 
   playTracks(tracks, startIndex, source) {
     if (!tracks.length) return;
@@ -1077,6 +1101,31 @@ function followVideo() {
   void import('@/playback/youtube/videoDeck').then((m) => m.followVideo(deck.engine, deck.audio));
 }
 
+let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+
+function fadeOutAndPause() {
+  const audio = getAudio();
+  const prevVol = usePlayer.getState().volume;
+  usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null });
+  if (!audio || audio.paused) return;
+  userPaused = true;
+  const steps = 15;
+  const stepMs = 150;
+  let step = 0;
+  const startVol = audio.volume;
+  const iv = setInterval(() => {
+    step++;
+    const ratio = Math.max(0, 1 - step / steps);
+    audio.volume = startVol * ratio;
+    if (step >= steps) {
+      clearInterval(iv);
+      audio.pause();
+      audio.volume = prevVol;
+      usePlayer.setState({ status: 'paused' });
+    }
+  }, stepMs);
+}
+
 const endedListeners = new Set<() => void>();
 /** Called when the track in front plays to its end, before the queue moves on; a repeat-one loop included. */
 export function onTrackEnded(listener: () => void): () => void {
@@ -1120,6 +1169,10 @@ function bindElement(deck: Deck, n: number) {
   element.addEventListener('ended', () => {
     if (!inFront() || holding) return;
     endedListeners.forEach((listener) => listener());
+    if (usePlayer.getState().sleepTimerMode === 'end-of-track') {
+      usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null, status: 'paused' });
+      return;
+    }
     // The track ran out before the crossfade's next one could start: give up
     // on the fade and play the next track here. Waiting on it was silence for
     // as long as that load took, which on a slow or failing load (each client

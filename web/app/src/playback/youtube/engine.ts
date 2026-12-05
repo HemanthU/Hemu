@@ -3,6 +3,7 @@ import { buildSabrFormat } from 'googlevideo/utils';
 import shaka from 'shaka-player/dist/shaka-player.compiled';
 import { Constants, Utils, YT, type Innertube } from 'youtubei.js/web';
 import { timed, trackLog } from '../trackLog';
+import { getOfflineTrack } from '../offlineCache';
 import { botguard } from './botguard';
 import { getBridge } from '@/extension/bridge';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
@@ -174,6 +175,29 @@ export class YouTubeEngine {
     const started = performance.now();
     trackLog.i(`loading at ${startSec.toFixed(1)}s`, videoId);
     try {
+      const offline = await getOfflineTrack(videoId);
+      if (offline) {
+        const blobUrl = URL.createObjectURL(offline.blob);
+        this.audio.src = blobUrl;
+        if (startSec > 0) this.audio.currentTime = startSec;
+        if (autoplay) {
+          await this.audio.play().catch(() => {});
+        }
+        await this.firstAudio(generation);
+        trackLog.i(`playing from offline cache (${(offline.sizeBytes / 1024 / 1024).toFixed(1)} MB)`, videoId);
+        return {
+          videoId,
+          title: offline.title,
+          author: offline.artist,
+          durationSec: Number.isFinite(this.audio.duration) ? this.audio.duration : 0,
+          thumbnails: offline.artworkUrl ? [{ url: offline.artworkUrl, width: 512, height: 512 }] : [],
+          client: 'VISIONOS',
+          format: 'Offline Cache',
+          stream: { codec: 'Offline', itag: null, bitrateKbps: null, sampleRateHz: null, channels: 2, mode: 'direct' },
+          loudnessDb: null,
+        };
+      }
+
       const player = await this.ensurePlayer();
       this.yt ??= await timed('InnerTube session', videoId, getInnertube);
       void botguard.init().catch((error: unknown) => trackLog.w(`BotGuard init failed: ${String(error)}`, videoId));

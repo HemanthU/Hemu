@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, Video } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, Video } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -124,6 +124,36 @@ function TrackMenuItems({
       </MenuItem>
       <MenuItem icon={<ListEnd size={15} />} onSelect={() => (onClose(), addToQueue([track]))}>
         Add to Queue
+      </MenuItem>
+      <MenuItem
+        icon={<HardDriveDownload size={15} />}
+        onSelect={() => {
+          onClose();
+          void import('@/playback/offlineCache').then((m) =>
+            m.cacheAndDownloadTrack(
+              track.videoId,
+              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+              false,
+            ),
+          );
+        }}
+      >
+        Save Offline
+      </MenuItem>
+      <MenuItem
+        icon={<Download size={15} />}
+        onSelect={() => {
+          onClose();
+          void import('@/playback/offlineCache').then((m) =>
+            m.cacheAndDownloadTrack(
+              track.videoId,
+              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+              true,
+            ),
+          );
+        }}
+      >
+        Download Audio (.m4a)
       </MenuItem>
       {isCurrent && (
         <MenuItem

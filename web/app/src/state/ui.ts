@@ -36,7 +36,40 @@ interface UiState {
   /** Optional dark fade/scrim layer over the background. */
   backgroundFade: boolean;
   setBackgroundFade: (enabled: boolean) => void;
+  /** Background blur in pixels (0 to 24). */
+  backgroundBlur: number;
+  setBackgroundBlur: (blur: number) => void;
+  /** Background brightness multiplier (0.3 to 1.5). */
+  backgroundBrightness: number;
+  setBackgroundBrightness: (brightness: number) => void;
 }
+
+export const CURATED_WALLPAPERS: { id: string; name: string; preview: string; url: string }[] = [
+  {
+    id: 'abstract-mesh',
+    name: 'Abstract Mesh',
+    preview: 'radial-gradient(circle at 20% 30%, #ff2d55, transparent 55%), radial-gradient(circle at 80% 70%, #5856d6, #111116)',
+    url: `data:image/svg+xml;utf8,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800"><defs><radialGradient id="a" cx="20%" cy="25%" r="60%"><stop offset="0%" stop-color="#ff2d55" stop-opacity="0.85"/><stop offset="100%" stop-color="#111118" stop-opacity="0"/></radialGradient><radialGradient id="b" cx="80%" cy="75%" r="65%"><stop offset="0%" stop-color="#5e5ce6" stop-opacity="0.85"/><stop offset="100%" stop-color="#0a0a0f" stop-opacity="0"/></radialGradient><radialGradient id="c" cx="65%" cy="20%" r="50%"><stop offset="0%" stop-color="#ff9f0a" stop-opacity="0.45"/><stop offset="100%" stop-color="#0a0a0f" stop-opacity="0"/></radialGradient></defs><rect width="1200" height="800" fill="#0d0d14"/><rect width="1200" height="800" fill="url(#a)"/><rect width="1200" height="800" fill="url(#b)"/><rect width="1200" height="800" fill="url(#c)"/></svg>',
+    )}`,
+  },
+  {
+    id: 'midnight-aurora',
+    name: 'Midnight Aurora',
+    preview: 'linear-gradient(135deg, #042f2e 0%, #0f172a 55%, #1e1b4b 100%)',
+    url: `data:image/svg+xml;utf8,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#03191e"/><stop offset="55%" stop-color="#0b132b"/><stop offset="100%" stop-color="#1b1444"/></linearGradient><radialGradient id="g1" cx="35%" cy="30%" r="55%"><stop offset="0%" stop-color="#10b981" stop-opacity="0.55"/><stop offset="100%" stop-color="#03191e" stop-opacity="0"/></radialGradient><radialGradient id="g2" cx="75%" cy="65%" r="55%"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/><stop offset="100%" stop-color="#0b132b" stop-opacity="0"/></radialGradient></defs><rect width="1200" height="800" fill="url(#bg)"/><rect width="1200" height="800" fill="url(#g1)"/><rect width="1200" height="800" fill="url(#g2)"/></svg>',
+    )}`,
+  },
+  {
+    id: 'minimal-dark',
+    name: 'Minimal Dark',
+    preview: 'linear-gradient(160deg, #27272a 0%, #121214 60%, #09090b 100%)',
+    url: `data:image/svg+xml;utf8,${encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 800"><defs><radialGradient id="m" cx="50%" cy="20%" r="75%"><stop offset="0%" stop-color="#3f3f46" stop-opacity="0.55"/><stop offset="60%" stop-color="#18181b" stop-opacity="0.9"/><stop offset="100%" stop-color="#09090b" stop-opacity="1"/></radialGradient></defs><rect width="1200" height="800" fill="url(#m)"/></svg>',
+    )}`,
+  },
+];
 
 const BANNER_KEY = 'hemu:install-banner-dismissed';
 const SIDEBAR_COLLAPSED_KEY = 'hemu:sidebar-collapsed';
@@ -45,6 +78,8 @@ const GLASS_KEY = 'hemu:glassmorphism';
 const BG_IMAGE_KEY = 'hemu:custom-background';
 const BG_OPACITY_KEY = 'hemu:background-opacity';
 const BG_FADE_KEY = 'hemu:background-fade';
+const BG_BLUR_KEY = 'hemu:background-blur';
+const BG_BRIGHTNESS_KEY = 'hemu:background-brightness';
 
 const initialTheme: ThemePreset = (typeof localStorage !== 'undefined' && (localStorage.getItem(THEME_KEY) as ThemePreset)) || 'frosted';
 const initialGlass: boolean = typeof localStorage === 'undefined' || localStorage.getItem(GLASS_KEY) !== 'false';
@@ -55,6 +90,16 @@ const initialBgOpacity: number = (() => {
   return Number.isFinite(raw) && raw >= 0.05 && raw <= 1 ? raw : 1;
 })();
 const initialBgFade: boolean = typeof localStorage !== 'undefined' && localStorage.getItem(BG_FADE_KEY) === 'true';
+const initialBgBlur: number = (() => {
+  if (typeof localStorage === 'undefined') return 0;
+  const raw = Number(localStorage.getItem(BG_BLUR_KEY));
+  return Number.isFinite(raw) && raw >= 0 && raw <= 24 ? raw : 0;
+})();
+const initialBgBrightness: number = (() => {
+  if (typeof localStorage === 'undefined') return 1;
+  const raw = Number(localStorage.getItem(BG_BRIGHTNESS_KEY));
+  return Number.isFinite(raw) && raw >= 0.3 && raw <= 1.5 ? raw : 1;
+})();
 
 if (typeof document !== 'undefined') {
   document.documentElement.setAttribute('data-theme', initialTheme);
@@ -129,6 +174,22 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem(BG_FADE_KEY, String(backgroundFade));
     } catch {}
     set({ backgroundFade });
+  },
+  backgroundBlur: initialBgBlur,
+  setBackgroundBlur: (blur) => {
+    const backgroundBlur = Math.min(24, Math.max(0, Math.round(blur)));
+    try {
+      localStorage.setItem(BG_BLUR_KEY, String(backgroundBlur));
+    } catch {}
+    set({ backgroundBlur });
+  },
+  backgroundBrightness: initialBgBrightness,
+  setBackgroundBrightness: (brightness) => {
+    const backgroundBrightness = Math.min(1.5, Math.max(0.3, brightness));
+    try {
+      localStorage.setItem(BG_BRIGHTNESS_KEY, String(backgroundBrightness));
+    } catch {}
+    set({ backgroundBrightness });
   },
 }));
 

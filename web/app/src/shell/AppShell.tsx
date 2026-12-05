@@ -48,6 +48,8 @@ export function AppShell() {
   const customBackground = useUi((s) => s.customBackground);
   const backgroundOpacity = useUi((s) => s.backgroundOpacity);
   const backgroundFade = useUi((s) => s.backgroundFade);
+  const backgroundBlur = useUi((s) => s.backgroundBlur);
+  const backgroundBrightness = useUi((s) => s.backgroundBrightness);
 
   let banner = null;
   if (mobile) {
@@ -91,8 +93,12 @@ export function AppShell() {
             <img
               src={customBackground}
               alt=""
-              className="size-full object-cover transition-opacity duration-300"
-              style={{ opacity: backgroundOpacity }}
+              className="size-full object-cover transition-[opacity,filter,transform] duration-300"
+              style={{
+                opacity: backgroundOpacity,
+                filter: `blur(${backgroundBlur}px) brightness(${backgroundBrightness})`,
+                transform: backgroundBlur > 0 ? 'scale(1.06)' : undefined,
+              }}
             />
             {backgroundFade && (
               <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-black/40 to-black/75 transition-opacity duration-300" />
