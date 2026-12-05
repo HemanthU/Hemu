@@ -304,6 +304,8 @@ object AppSettings {
     val backgroundBrightness = MutableStateFlow(1.0f)
     val backgroundZoom = MutableStateFlow(1.0f)
     val portraitAlignmentX = MutableStateFlow(0.5f)
+    val portraitAlignmentY = MutableStateFlow(0.5f)
+    val liveWaveformEnabled = MutableStateFlow(true)
     val customPortraitPath = MutableStateFlow<String?>(null)
 
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
@@ -1085,6 +1087,8 @@ object AppSettings {
         backgroundBrightness.value = prefs.getFloat(KEY_BACKGROUND_BRIGHTNESS, 1.0f).coerceIn(0.3f, 1.5f)
         backgroundZoom.value = prefs.getFloat(KEY_BACKGROUND_ZOOM, 1.0f).coerceIn(1.0f, 2.0f)
         portraitAlignmentX.value = prefs.getFloat(KEY_PORTRAIT_ALIGNMENT_X, 0.5f).coerceIn(0f, 1f)
+        portraitAlignmentY.value = prefs.getFloat(KEY_PORTRAIT_ALIGNMENT_Y, 0.5f).coerceIn(0f, 1f)
+        liveWaveformEnabled.value = prefs.getBoolean(KEY_LIVE_WAVEFORM_ENABLED, true)
         customPortraitPath.value = prefs.getString(KEY_CUSTOM_PORTRAIT_PATH, null)
         automixPerformanceMode.value = runCatching {
             AutomixPerformanceMode.valueOf(
@@ -1500,6 +1504,17 @@ object AppSettings {
         val clamped = value.coerceIn(0f, 1f)
         portraitAlignmentX.value = clamped
         prefs.edit().putFloat(KEY_PORTRAIT_ALIGNMENT_X, clamped).apply()
+    }
+
+    fun setPortraitAlignmentY(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        portraitAlignmentY.value = clamped
+        prefs.edit().putFloat(KEY_PORTRAIT_ALIGNMENT_Y, clamped).apply()
+    }
+
+    fun setLiveWaveformEnabled(value: Boolean) {
+        liveWaveformEnabled.value = value
+        prefs.edit().putBoolean(KEY_LIVE_WAVEFORM_ENABLED, value).apply()
     }
 
     fun setCustomPortraitPath(path: String?) {
@@ -2520,6 +2535,8 @@ object AppSettings {
     private const val KEY_BACKGROUND_BRIGHTNESS = "background_brightness"
     private const val KEY_BACKGROUND_ZOOM = "background_zoom"
     private const val KEY_PORTRAIT_ALIGNMENT_X = "portrait_alignment_x"
+    private const val KEY_PORTRAIT_ALIGNMENT_Y = "portrait_alignment_y"
+    private const val KEY_LIVE_WAVEFORM_ENABLED = "live_waveform_enabled"
     private const val KEY_CUSTOM_PORTRAIT_PATH = "custom_portrait_path"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
     private const val KEY_SKIP_SILENCE = "skip_silence"
