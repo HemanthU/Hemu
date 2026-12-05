@@ -9,8 +9,9 @@ import {
   useSignedIn,
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
-import { PlayerControlMenuItems, SleepTimerChoices } from '@/shell/PlayerExtrasMenu';
+import { PlayerControlMenuItems, saveTrackWithToast, SleepTimerChoices } from '@/shell/PlayerExtrasMenu';
 import { usePlayer } from '@/state/player';
+import { showToast } from '@/state/toast';
 
 function PlaylistChoices({ videoId, onDone, onBack }: { videoId: string; onDone: () => void; onBack: () => void }) {
   const options = usePlaylistOptions(videoId, true);
@@ -125,22 +126,34 @@ function TrackMenuItems({
           <MenuSeparator />
         </>
       )}
-      <MenuItem icon={<ListStart size={15} />} onSelect={() => (onClose(), playNext([track]))}>
+      <MenuItem
+        icon={<ListStart size={15} />}
+        onSelect={() => {
+          onClose();
+          playNext([track]);
+          showToast('Playing next');
+        }}
+      >
         Play Next
       </MenuItem>
-      <MenuItem icon={<ListEnd size={15} />} onSelect={() => (onClose(), addToQueue([track]))}>
+      <MenuItem
+        icon={<ListEnd size={15} />}
+        onSelect={() => {
+          onClose();
+          addToQueue([track]);
+          showToast('Added to queue');
+        }}
+      >
         Add to Queue
       </MenuItem>
       <MenuItem
         icon={<HardDriveDownload size={15} />}
         onSelect={() => {
           onClose();
-          void import('@/playback/offlineCache').then((m) =>
-            m.cacheAndDownloadTrack(
-              track.videoId,
-              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
-              false,
-            ),
+          saveTrackWithToast(
+            track.videoId,
+            { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+            false,
           );
         }}
       >
@@ -150,12 +163,10 @@ function TrackMenuItems({
         icon={<Download size={15} />}
         onSelect={() => {
           onClose();
-          void import('@/playback/offlineCache').then((m) =>
-            m.cacheAndDownloadTrack(
-              track.videoId,
-              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
-              true,
-            ),
+          saveTrackWithToast(
+            track.videoId,
+            { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+            true,
           );
         }}
       >

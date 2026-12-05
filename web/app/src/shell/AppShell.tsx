@@ -18,6 +18,7 @@ import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
 import { Sidebar } from './Sidebar';
+import { ToastHost } from './ToastHost';
 
 const mobile = isMobileBrowser();
 
@@ -145,6 +146,7 @@ export function AppShell() {
         <SidePanel />
       </div>
       {banner}
+      <ToastHost />
       {fullScreen && (
         <Suspense fallback={null}>
           <FullScreenPlayer />
