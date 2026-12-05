@@ -54,6 +54,7 @@ export function AppShell() {
   const backgroundBlur = useUi((s) => s.backgroundBlur);
   const backgroundBrightness = useUi((s) => s.backgroundBrightness);
   const backgroundPositionX = useUi((s) => s.backgroundPositionX);
+  const backgroundPositionY = useUi((s) => s.backgroundPositionY);
   const backgroundZoom = useUi((s) => s.backgroundZoom);
 
   let banner = null;
@@ -101,15 +102,18 @@ export function AppShell() {
               className="size-full object-cover transition-[opacity,filter,transform] duration-300"
               style={{
                 opacity: backgroundOpacity,
-                objectPosition: `${backgroundPositionX}% 50%`,
+                objectPosition: `${backgroundPositionX}% ${backgroundPositionY}%`,
                 filter: `blur(${backgroundBlur}px) brightness(${backgroundBrightness})`,
                 transform: (() => {
-                  const panScale = backgroundPositionX !== 50 ? 1.15 : 1;
+                  const isPanning = backgroundPositionX !== 50 || backgroundPositionY !== 50;
+                  const panScale = isPanning ? 1.35 : 1;
                   const blurScale = backgroundBlur > 0 ? 1.06 : 1;
                   const zoomScale = backgroundZoom / 100;
                   const totalScale = Math.max(panScale, blurScale) * zoomScale;
-                  const shiftX = ((50 - backgroundPositionX) / 50) * Math.max(6, (totalScale - 1) * 45);
-                  return `translateX(${shiftX.toFixed(2)}%) scale(${totalScale.toFixed(3)})`;
+                  const maxShift = (totalScale - 1) * 50;
+                  const shiftX = ((50 - backgroundPositionX) / 50) * maxShift;
+                  const shiftY = ((50 - backgroundPositionY) / 50) * maxShift;
+                  return `translate(${shiftX.toFixed(2)}%, ${shiftY.toFixed(2)}%) scale(${totalScale.toFixed(3)})`;
                 })(),
               }}
             />

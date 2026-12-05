@@ -45,6 +45,9 @@ interface UiState {
   /** Horizontal focal position of the background photo (0% left to 100% right). */
   backgroundPositionX: number;
   setBackgroundPositionX: (posX: number) => void;
+  /** Vertical focal position of the background photo (0% top to 100% bottom). */
+  backgroundPositionY: number;
+  setBackgroundPositionY: (posY: number) => void;
   /** Zoom/crop scale of the background photo (100% to 200%). */
   backgroundZoom: number;
   setBackgroundZoom: (zoom: number) => void;
@@ -163,9 +166,9 @@ export const useUi = create<UiState>()((set) => ({
   customBackground: initialBgImage,
   setCustomBackground: (customBackground) => {
     try {
+      document.documentElement.setAttribute('data-custom-bg', String(Boolean(customBackground)));
       if (customBackground) localStorage.setItem(BG_IMAGE_KEY, customBackground);
       else localStorage.removeItem(BG_IMAGE_KEY);
-      document.documentElement.setAttribute('data-custom-bg', String(Boolean(customBackground)));
     } catch {}
     set({ customBackground });
   },
@@ -211,6 +214,18 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem('hemu:bg-pos-x', String(backgroundPositionX));
     } catch {}
     set({ backgroundPositionX });
+  },
+  backgroundPositionY: (() => {
+    if (typeof localStorage === 'undefined') return 50;
+    const raw = Number(localStorage.getItem('hemu:bg-pos-y'));
+    return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : 50;
+  })(),
+  setBackgroundPositionY: (posY) => {
+    const backgroundPositionY = Math.min(100, Math.max(0, Math.round(posY)));
+    try {
+      localStorage.setItem('hemu:bg-pos-y', String(backgroundPositionY));
+    } catch {}
+    set({ backgroundPositionY });
   },
   backgroundZoom: (() => {
     if (typeof localStorage === 'undefined') return 100;
