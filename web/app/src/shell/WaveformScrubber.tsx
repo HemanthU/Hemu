@@ -158,7 +158,8 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
         if (spectrum && spectrum.length > 0) {
           const specIdx = Math.floor((i / count) * spectrum.length);
           const live = spectrum[specIdx] ?? 0;
-          amp = Math.min(1.0, Math.max(0.16, amp * 0.35 + live * 0.95));
+          const energy = Math.pow(live, 1.6);
+          amp = Math.min(1.0, Math.max(0.14, amp * (0.55 + 0.55 * energy)));
         }
 
         const c1 = Math.floor(count * 0.35);

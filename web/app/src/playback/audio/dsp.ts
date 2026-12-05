@@ -149,14 +149,16 @@ export class AudioDspChain {
     this.wireChain(false);
   }
 
-  /** Returns normalized (0..1) frequency levels across [bands] buckets. */
+  /** Returns normalized (0..1) frequency levels across [bands] buckets, skipping DC bin. */
   getSpectrum(bands = 32): number[] {
     this.analyser.getByteFrequencyData(this.spectrumBuf);
     const out: number[] = new Array(bands);
-    const maxBin = Math.min(this.spectrumBuf.length, 48);
+    const minBin = 1;
+    const maxBin = Math.min(this.spectrumBuf.length, 56);
+    const span = Math.max(1, maxBin - minBin);
     for (let i = 0; i < bands; i++) {
-      const start = Math.floor((i / bands) * maxBin);
-      const end = Math.max(start + 1, Math.floor(((i + 1) / bands) * maxBin));
+      const start = minBin + Math.floor((i / bands) * span);
+      const end = Math.max(start + 1, minBin + Math.floor(((i + 1) / bands) * span));
       let sum = 0;
       for (let b = start; b < end; b++) sum += this.spectrumBuf[b] ?? 0;
       out[i] = Math.min(1, sum / ((end - start) * 255));

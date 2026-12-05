@@ -38,7 +38,8 @@ export function useKeyboardShortcuts() {
       const player = usePlayer.getState();
       const command = event.metaKey || event.ctrlKey;
 
-      if (event.altKey && !command) {
+      const hasAlt = event.altKey || event.getModifierState('AltGraph');
+      if (hasAlt && (!command || event.getModifierState('AltGraph'))) {
         if (event.code === 'Space') {
           event.preventDefault();
           return player.togglePlay();
@@ -53,7 +54,7 @@ export function useKeyboardShortcuts() {
         }
         return;
       }
-      if (event.altKey) return;
+      if (hasAlt) return;
 
       if (command && (event.key === 'f' || event.key === 'F')) {
         event.preventDefault();

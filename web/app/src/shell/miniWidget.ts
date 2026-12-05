@@ -121,8 +121,14 @@ function pushNativeState() {
   const { current, duration } = getTiming();
   const isPlaying = status === 'playing' || status === 'buffering';
   const reactive = isPlaying && useUi.getState().reactiveWaveform;
-  const spectrum = reactive ? getAudioSpectrum(32) : null;
-  const levels = spectrum ? spectrum.map((v) => Math.round(16 + v * 84)) : null;
+  const spectrum = reactive ? getAudioSpectrum(WAVE_HEIGHTS.length) : null;
+  const levels = spectrum
+    ? spectrum.map((v, i) => {
+        const baseH = WAVE_HEIGHTS[i] ?? 48;
+        const energy = Math.pow(v, 1.6);
+        return Math.round(Math.min(100, Math.max(18, baseH * (0.55 + 0.55 * energy))));
+      })
+    : null;
   void fetch('/_bridge/mini/state', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -185,7 +191,8 @@ function updateWaveform(win: Window) {
       ? 'rgba(255, 255, 255, 0.92)'
       : 'rgba(255, 255, 255, 0.24)';
     const baseH = WAVE_HEIGHTS[i] ?? 40;
-    const h = spectrum ? Math.round(Math.max(18, Math.min(100, baseH * 0.35 + (spectrum[i] ?? 0) * 90))) : baseH;
+    const energy = spectrum ? Math.pow(spectrum[i] ?? 0, 1.6) : 0;
+    const h = spectrum ? Math.round(Math.max(18, Math.min(100, baseH * (0.55 + 0.55 * energy)))) : baseH;
     bar.style.height = `${h}%`;
   }
 
