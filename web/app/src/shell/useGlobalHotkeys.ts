@@ -29,6 +29,10 @@ export function useGlobalHotkeys() {
           if (data.cmd === 'toggle') player.togglePlay();
           else if (data.cmd === 'next') player.next();
           else if (data.cmd === 'prev') player.previous();
+          else if (data.cmd && data.cmd.startsWith('seek:')) {
+            const sec = Number(data.cmd.slice(5));
+            if (Number.isFinite(sec)) player.seek(sec);
+          }
         }
       } catch {
         // Ignore transient errors when launcher is restarting

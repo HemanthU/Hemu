@@ -2,6 +2,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Globalization;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
@@ -30,6 +33,23 @@ class Program {
     [DllImport("user32.dll")]
     private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
 
+    [DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
+
+    private static HotkeyForm uiHost;
+    private static MiniPlayerForm miniForm;
+
+    static void PushCommand(string cmd) {
+        if (string.IsNullOrEmpty(cmd)) return;
+        lock (hotkeyLock) {
+            hotkeySeq++;
+            lastHotkeyCmd = cmd;
+        }
+    }
+
     class HotkeyForm : Form {
         private const int WM_HOTKEY = 0x0312;
         public HotkeyForm() {
@@ -54,12 +74,7 @@ class Program {
             if (m.Msg == WM_HOTKEY) {
                 int id = m.WParam.ToInt32();
                 string cmd = (id == 1 || id == 4) ? "toggle" : (id == 2 || id == 5) ? "next" : (id == 3 || id == 6) ? "prev" : "";
-                if (!string.IsNullOrEmpty(cmd)) {
-                    lock (hotkeyLock) {
-                        hotkeySeq++;
-                        lastHotkeyCmd = cmd;
-                    }
-                }
+                PushCommand(cmd);
             }
             base.WndProc(ref m);
         }
@@ -67,6 +82,271 @@ class Program {
             if (disposing && this.IsHandleCreated) {
                 for (int i = 1; i <= 6; i++) UnregisterHotKey(this.Handle, i);
             }
+            base.Dispose(disposing);
+        }
+    }
+
+    class MiniPlayerForm : Form {
+        private string trackTitle = "Nothing Playing";
+        private string trackArtist = "Select a song to play";
+        private string currentArtUrl = "";
+        private bool isPlaying = false;
+        private double currentSec = 0;
+        private double durationSec = 0;
+        private Bitmap artBmp = null;
+        private Color bgLeft = Color.FromArgb(42, 46, 58);
+        private Color bgRight = Color.FromArgb(24, 26, 34);
+        private Color glowColor = Color.FromArgb(130, 145, 175);
+
+        private readonly Rectangle artRect = new Rectangle(14, 18, 72, 72);
+        private readonly Rectangle waveRect = new Rectangle(98, 56, 178, 22);
+        private readonly Rectangle prevRect = new Rectangle(290, 39, 30, 30);
+        private readonly Rectangle playRect = new Rectangle(326, 36, 36, 36);
+        private readonly Rectangle nextRect = new Rectangle(368, 39, 30, 30);
+        private readonly Rectangle closeRect = new Rectangle(396, 8, 16, 16);
+
+        private static readonly int[] WaveHeights = {
+            34, 56, 42, 74, 50, 88, 60, 92, 46, 70, 84, 52, 78, 38, 90, 62,
+            96, 70, 48, 82, 56, 74, 42, 88, 60, 48, 76, 38, 66, 52, 78, 44
+        };
+
+        public MiniPlayerForm() {
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.TopMost = true;
+            this.ShowInTaskbar = false;
+            this.DoubleBuffered = true;
+            this.ClientSize = new Size(420, 108);
+            this.StartPosition = FormStartPosition.Manual;
+            Rectangle wa = Screen.PrimaryScreen.WorkingArea;
+            this.Location = new Point(wa.Right - 440, wa.Bottom - 128);
+            using (GraphicsPath p = RoundedRect(new Rectangle(0, 0, this.Width, this.Height), 20)) {
+                this.Region = new Region(p);
+            }
+        }
+
+        private static GraphicsPath RoundedRect(Rectangle b, int r) {
+            int d = r * 2;
+            GraphicsPath path = new GraphicsPath();
+            path.AddArc(b.X, b.Y, d, d, 180, 90);
+            path.AddArc(b.Right - d, b.Y, d, d, 270, 90);
+            path.AddArc(b.Right - d, b.Bottom - d, d, d, 0, 90);
+            path.AddArc(b.X, b.Bottom - d, d, d, 90, 90);
+            path.CloseFigure();
+            return path;
+        }
+
+        public void ApplyState(string title, string artist, string artUrl, bool playing, double cur, double dur) {
+            bool needPaint = trackTitle != title || trackArtist != artist || isPlaying != playing ||
+                             Math.Abs(currentSec - cur) >= 0.35 || Math.Abs(durationSec - dur) >= 0.5;
+            trackTitle = string.IsNullOrEmpty(title) ? "Nothing Playing" : title;
+            trackArtist = string.IsNullOrEmpty(artist) ? "Select a song to play" : artist;
+            isPlaying = playing;
+            currentSec = cur;
+            durationSec = dur;
+
+            if (artUrl != currentArtUrl) {
+                currentArtUrl = artUrl ?? "";
+                if (string.IsNullOrEmpty(currentArtUrl)) {
+                    if (artBmp != null) { artBmp.Dispose(); artBmp = null; }
+                    bgLeft = Color.FromArgb(42, 46, 58);
+                    bgRight = Color.FromArgb(24, 26, 34);
+                    glowColor = Color.FromArgb(130, 145, 175);
+                    needPaint = true;
+                } else {
+                    string fetchUrl = currentArtUrl;
+                    ThreadPool.QueueUserWorkItem(_ => LoadArtworkAsync(fetchUrl));
+                }
+            }
+            if (needPaint && this.Visible) this.Invalidate();
+        }
+
+        private void LoadArtworkAsync(string url) {
+            try {
+                HttpWebRequest req = (HttpWebRequest)WebRequest.Create(url);
+                req.Timeout = 8000;
+                req.UserAgent = "Mozilla/5.0";
+                using (HttpWebResponse resp = (HttpWebResponse)req.GetResponse())
+                using (Stream s = resp.GetResponseStream())
+                using (Image raw = Image.FromStream(s)) {
+                    Bitmap bmp = new Bitmap(raw, new Size(72, 72));
+                    int sr = 0, sg = 0, sb = 0, count = 0;
+                    int ar = 130, ag = 145, ab = 175;
+                    double bestSat = -1;
+                    for (int y = 0; y < bmp.Height; y += 4) {
+                        for (int x = 0; x < bmp.Width; x += 4) {
+                            Color c = bmp.GetPixel(x, y);
+                            sr += c.R; sg += c.G; sb += c.B; count++;
+                            int mx = Math.Max(c.R, Math.Max(c.G, c.B));
+                            int mn = Math.Min(c.R, Math.Min(c.G, c.B));
+                            double sat = mx == 0 ? 0 : (double)(mx - mn) / mx;
+                            if (sat > bestSat && mx > 60) {
+                                bestSat = sat; ar = c.R; ag = c.G; ab = c.B;
+                            }
+                        }
+                    }
+                    int mr = count > 0 ? sr / count : 40;
+                    int mg = count > 0 ? sg / count : 44;
+                    int mb = count > 0 ? sb / count : 54;
+                    Color lCol = Color.FromArgb(Math.Min(135, (int)(mr * 0.72) + 18), Math.Min(135, (int)(mg * 0.72) + 18), Math.Min(135, (int)(mb * 0.72) + 18));
+                    Color rCol = Color.FromArgb(Math.Min(80, (int)(mr * 0.42) + 12), Math.Min(80, (int)(mg * 0.42) + 12), Math.Min(80, (int)(mb * 0.42) + 12));
+                    Color gCol = bestSat > 0.12 ? Color.FromArgb(ar, ag, ab) : Color.FromArgb(Math.Min(220, mr + 30), Math.Min(220, mg + 30), Math.Min(220, mb + 30));
+
+                    if (!this.IsDisposed && this.IsHandleCreated) {
+                        this.BeginInvoke((Action)(() => {
+                            if (currentArtUrl != url) { bmp.Dispose(); return; }
+                            if (artBmp != null) artBmp.Dispose();
+                            artBmp = bmp;
+                            bgLeft = lCol;
+                            bgRight = rCol;
+                            glowColor = gCol;
+                            this.Invalidate();
+                        }));
+                    } else {
+                        bmp.Dispose();
+                    }
+                }
+            } catch { }
+        }
+
+        private static string FormatClock(double sec) {
+            int s = Math.Max(0, (int)Math.Floor(sec));
+            return string.Format("{0}:{1:D2}", s / 60, s % 60);
+        }
+
+        protected override void OnPaint(PaintEventArgs e) {
+            Graphics g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
+
+            Rectangle full = new Rectangle(0, 0, this.Width, this.Height);
+            using (LinearGradientBrush bg = new LinearGradientBrush(full, bgLeft, bgRight, 15f)) {
+                g.FillRectangle(bg, full);
+            }
+            using (LinearGradientBrush sheen = new LinearGradientBrush(new Rectangle(0, 0, this.Width, 54), Color.FromArgb(30, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90f)) {
+                g.FillRectangle(sheen, 0, 0, this.Width, 54);
+            }
+            using (GraphicsPath borderPath = RoundedRect(new Rectangle(0, 0, this.Width - 1, this.Height - 1), 20))
+            using (Pen borderPen = new Pen(Color.FromArgb(46, 255, 255, 255), 1f)) {
+                g.DrawPath(borderPen, borderPath);
+            }
+
+            // Album Art
+            using (GraphicsPath artPath = RoundedRect(artRect, 12)) {
+                g.SetClip(artPath);
+                if (artBmp != null) {
+                    g.DrawImage(artBmp, artRect);
+                } else {
+                    using (SolidBrush fb = new SolidBrush(Color.FromArgb(35, 255, 255, 255))) g.FillRectangle(fb, artRect);
+                }
+                g.ResetClip();
+                using (Pen ap = new Pen(Color.FromArgb(38, 255, 255, 255), 1f)) g.DrawPath(ap, artPath);
+            }
+
+            // Title & Artist
+            StringFormat sf = new StringFormat { Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
+            using (Font tf = new Font("Segoe UI Semibold", 10f, FontStyle.Bold))
+            using (SolidBrush tb = new SolidBrush(Color.FromArgb(245, 255, 255, 255))) {
+                g.DrawString(trackTitle, tf, tb, new RectangleF(98, 17, 184, 20), sf);
+            }
+            using (Font af = new Font("Segoe UI", 8.5f, FontStyle.Regular))
+            using (SolidBrush ab = new SolidBrush(Color.FromArgb(175, 255, 255, 255))) {
+                g.DrawString(trackArtist, af, ab, new RectangleF(98, 36, 184, 17), sf);
+            }
+
+            // Waveform bars
+            double pct = durationSec > 0 ? Math.Min(1.0, Math.Max(0.0, currentSec / durationSec)) : 0.0;
+            int cutoff = (int)Math.Floor(pct * WaveHeights.Length);
+            float bw = 3f;
+            float gap = (waveRect.Width - (WaveHeights.Length * bw)) / (WaveHeights.Length - 1);
+            using (SolidBrush activeBrush = new SolidBrush(Color.FromArgb(238, 255, 255, 255)))
+            using (SolidBrush dimBrush = new SolidBrush(Color.FromArgb(65, 255, 255, 255))) {
+                for (int i = 0; i < WaveHeights.Length; i++) {
+                    float bh = Math.Max(3f, (WaveHeights[i] / 100f) * waveRect.Height);
+                    float bx = waveRect.X + i * (bw + gap);
+                    float by = waveRect.Y + (waveRect.Height - bh) / 2f;
+                    using (GraphicsPath bp = RoundedRect(new Rectangle((int)bx, (int)by, (int)bw, (int)bh), 1)) {
+                        g.FillPath((i <= cutoff && durationSec > 0) ? activeBrush : dimBrush, bp);
+                    }
+                }
+            }
+
+            // Timestamps
+            using (Font cf = new Font("Segoe UI", 7.5f, FontStyle.Regular))
+            using (SolidBrush cb = new SolidBrush(Color.FromArgb(150, 255, 255, 255))) {
+                g.DrawString(FormatClock(currentSec), cf, cb, waveRect.X, waveRect.Bottom + 2);
+                string rem = durationSec > 0 ? "-" + FormatClock(Math.Max(0, durationSec - currentSec)) : "-0:00";
+                SizeF sz = g.MeasureString(rem, cf);
+                g.DrawString(rem, cf, cb, waveRect.Right - sz.Width + 2, waveRect.Bottom + 2);
+            }
+
+            // Frosted Transport Buttons
+            DrawGlassButton(g, prevRect, 10, Color.FromArgb(20, 255, 255, 255), Color.FromArgb(36, 255, 255, 255));
+            DrawGlassButton(g, playRect, 12, Color.FromArgb(56, glowColor), Color.FromArgb(95, glowColor));
+            DrawGlassButton(g, nextRect, 10, Color.FromArgb(20, 255, 255, 255), Color.FromArgb(36, 255, 255, 255));
+
+            using (SolidBrush iconBrush = new SolidBrush(Color.FromArgb(235, 255, 255, 255))) {
+                // Prev <<
+                int pcx = prevRect.X + prevRect.Width / 2;
+                int pcy = prevRect.Y + prevRect.Height / 2;
+                g.FillPolygon(iconBrush, new Point[] { new Point(pcx - 6, pcy), new Point(pcx, pcy - 5), new Point(pcx, pcy + 5) });
+                g.FillPolygon(iconBrush, new Point[] { new Point(pcx, pcy), new Point(pcx + 6, pcy - 5), new Point(pcx + 6, pcy + 5) });
+
+                // Play / Pause
+                int cx = playRect.X + playRect.Width / 2;
+                int cy = playRect.Y + playRect.Height / 2;
+                if (isPlaying) {
+                    g.FillRectangle(iconBrush, cx - 5, cy - 6, 3, 12);
+                    g.FillRectangle(iconBrush, cx + 2, cy - 6, 3, 12);
+                } else {
+                    g.FillPolygon(iconBrush, new Point[] { new Point(cx - 4, cy - 6), new Point(cx + 6, cy), new Point(cx - 4, cy + 6) });
+                }
+
+                // Next >>
+                int ncx = nextRect.X + nextRect.Width / 2;
+                int ncy = nextRect.Y + nextRect.Height / 2;
+                g.FillPolygon(iconBrush, new Point[] { new Point(ncx - 6, ncy - 5), new Point(ncx, ncy), new Point(ncx - 6, ncy + 5) });
+                g.FillPolygon(iconBrush, new Point[] { new Point(ncx, ncy - 5), new Point(ncx + 6, ncy), new Point(ncx, ncy + 5) });
+            }
+
+            // Close X
+            using (Pen xp = new Pen(Color.FromArgb(145, 255, 255, 255), 1.5f)) {
+                g.DrawLine(xp, closeRect.X + 4, closeRect.Y + 4, closeRect.Right - 4, closeRect.Bottom - 4);
+                g.DrawLine(xp, closeRect.Right - 4, closeRect.Y + 4, closeRect.X + 4, closeRect.Bottom - 4);
+            }
+        }
+
+        private static void DrawGlassButton(Graphics g, Rectangle r, int rad, Color fill, Color border) {
+            using (GraphicsPath p = RoundedRect(r, rad))
+            using (SolidBrush fb = new SolidBrush(fill))
+            using (Pen bp = new Pen(border, 1f)) {
+                g.FillPath(fb, p);
+                g.DrawPath(bp, p);
+            }
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e) {
+            if (e.Button != MouseButtons.Left) return;
+            if (closeRect.Contains(e.Location)) {
+                this.Hide();
+                return;
+            }
+            if (prevRect.Contains(e.Location)) { PushCommand("prev"); return; }
+            if (playRect.Contains(e.Location)) { PushCommand("toggle"); return; }
+            if (nextRect.Contains(e.Location)) { PushCommand("next"); return; }
+            if (waveRect.Contains(e.Location) && durationSec > 0) {
+                double ratio = Math.Min(1.0, Math.Max(0.0, (double)(e.X - waveRect.X) / waveRect.Width));
+                double target = ratio * durationSec;
+                currentSec = target;
+                this.Invalidate();
+                PushCommand("seek:" + target.ToString("0.00", CultureInfo.InvariantCulture));
+                return;
+            }
+            ReleaseCapture();
+            SendMessage(this.Handle, 0xA1, 0x2, 0);
+        }
+
+        protected override void Dispose(bool disposing) {
+            if (disposing && artBmp != null) { artBmp.Dispose(); artBmp = null; }
             base.Dispose(disposing);
         }
     }
@@ -217,7 +497,10 @@ class Program {
             };
 
             Log("Entering Application.Run...");
-            using (HotkeyForm hk = new HotkeyForm()) {
+            using (HotkeyForm hk = new HotkeyForm())
+            using (MiniPlayerForm mp = new MiniPlayerForm()) {
+                uiHost = hk;
+                miniForm = mp;
                 Application.Run(new ApplicationContext());
             }
             Log("Application.Run exited.");
@@ -516,6 +799,39 @@ class Program {
                         cmd = lastHotkeyCmd;
                     }
                     SendJson(stream, 200, "OK", string.Format("{{\"seq\":{0},\"cmd\":\"{1}\"}}", seq, cmd));
+                    return;
+                }
+                if (rawUrl == "/_bridge/mini/toggle" && method == "POST") {
+                    bool open = false;
+                    if (uiHost != null && miniForm != null && !uiHost.IsDisposed) {
+                        ManualResetEvent done = new ManualResetEvent(false);
+                        uiHost.BeginInvoke((Action)(() => {
+                            if (miniForm.Visible) miniForm.Hide();
+                            else miniForm.Show();
+                            open = miniForm.Visible;
+                            done.Set();
+                        }));
+                        done.WaitOne(1500);
+                    }
+                    SendJson(stream, 200, "OK", open ? "{\"open\":true}" : "{\"open\":false}");
+                    return;
+                }
+                if (rawUrl == "/_bridge/mini/state" && method == "POST") {
+                    bool open = miniForm != null && miniForm.Visible;
+                    if (open && uiHost != null && !uiHost.IsDisposed) {
+                        try {
+                            JavaScriptSerializer js = new JavaScriptSerializer();
+                            Dictionary<string, object> st = js.Deserialize<Dictionary<string, object>>(Encoding.UTF8.GetString(bodyBytes));
+                            string t = st.ContainsKey("title") ? Convert.ToString(st["title"]) : "";
+                            string a = st.ContainsKey("artist") ? Convert.ToString(st["artist"]) : "";
+                            string art = st.ContainsKey("artworkUrl") ? Convert.ToString(st["artworkUrl"]) : "";
+                            bool pl = st.ContainsKey("playing") && Convert.ToBoolean(st["playing"]);
+                            double cur = st.ContainsKey("currentSec") ? Convert.ToDouble(st["currentSec"], CultureInfo.InvariantCulture) : 0;
+                            double dur = st.ContainsKey("durationSec") ? Convert.ToDouble(st["durationSec"], CultureInfo.InvariantCulture) : 0;
+                            uiHost.BeginInvoke((Action)(() => miniForm.ApplyState(t, a, art, pl, cur, dur)));
+                        } catch { }
+                    }
+                    SendJson(stream, 200, "OK", open ? "{\"open\":true}" : "{\"open\":false}");
                     return;
                 }
                 if (rawUrl == "/_bridge/fetch" && method == "POST") {
