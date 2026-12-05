@@ -5,6 +5,9 @@ let activePipWindow: Window | null = null;
 let unsubscribe: (() => void) | null = null;
 let progressTimer: number | null = null;
 let lastArtUrl: string | null = null;
+let nativeOpen = false;
+let nativeSyncTimer: number | null = null;
+let nativeUnsub: (() => void) | null = null;
 
 const PREV_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M11.6 6.4 4.4 11.2a1 1 0 0 0 0 1.6l7.2 4.8a1 1 0 0 0 1.55-.83V7.23a1 1 0 0 0-1.55-.83Zm8.5 0-7.2 4.8a1 1 0 0 0 0 1.6l7.2 4.8a1 1 0 0 0 1.55-.83V7.23a1 1 0 0 0-1.55-.83Z"/></svg>`;
 const NEXT_SVG = `<svg viewBox="0 0 24 24" width="15" height="15" fill="currentColor" aria-hidden="true"><path d="M12.4 6.4 19.6 11.2a1 1 0 0 1 0 1.6l-7.2 4.8a1 1 0 0 1-1.55-.83V7.23a1 1 0 0 1 1.55-.83Zm-8.5 0 7.2 4.8a1 1 0 0 1 0 1.6l-7.2 4.8A1 1 0 0 1 2.35 16.8V7.23a1 1 0 0 1 1.55-.83Z"/></svg>`;
@@ -111,6 +114,52 @@ function getTiming(): { current: number; duration: number } {
   return { current, duration };
 }
 
+function pushNativeState() {
+  if (!nativeOpen) return;
+  const { nowPlaying, status } = usePlayer.getState();
+  const { current, duration } = getTiming();
+  const isPlaying = status === 'playing' || status === 'buffering';
+  void fetch('/_bridge/mini/state', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      title: nowPlaying?.title || 'Nothing Playing',
+      artist: nowPlaying?.artist || 'Select a song to play',
+      artworkUrl: nowPlaying?.artworkUrl || '',
+      playing: isPlaying,
+      currentSec: current,
+      durationSec: duration,
+    }),
+  })
+    .then(async (res) => {
+      if (!res.ok) return;
+      const data = (await res.json()) as { open?: boolean };
+      if (data.open === false) stopNativeSync();
+    })
+    .catch(() => {});
+}
+
+function startNativeSync() {
+  nativeOpen = true;
+  pushNativeState();
+  if (!nativeUnsub) {
+    nativeUnsub = usePlayer.subscribe(() => pushNativeState());
+  }
+  if (nativeSyncTimer === null) {
+    nativeSyncTimer = window.setInterval(() => pushNativeState(), 450);
+  }
+}
+
+export function stopNativeSync() {
+  nativeOpen = false;
+  nativeUnsub?.();
+  nativeUnsub = null;
+  if (nativeSyncTimer !== null) {
+    clearInterval(nativeSyncTimer);
+    nativeSyncTimer = null;
+  }
+}
+
 function updateWaveform(win: Window) {
   const barsWrap = win.document.getElementById('mw-wave');
   const elapsedEl = win.document.getElementById('mw-elapsed');
@@ -161,6 +210,25 @@ function renderWidget(win: Window) {
 }
 
 export async function toggleMiniWidget(): Promise<boolean> {
+  // Prefer the frameless native Always-on-Top window when running via local desktop launcher
+  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
+    try {
+      const res = await fetch('/_bridge/mini/toggle', { method: 'POST' });
+      const ctype = res.headers.get('content-type') || '';
+      if (res.ok && ctype.includes('application/json')) {
+        const data = (await res.json()) as { open?: boolean };
+        if (data.open) {
+          startNativeSync();
+          return true;
+        }
+        stopNativeSync();
+        return false;
+      }
+    } catch {
+      // Fall back to browser PiP window
+    }
+  }
+
   if (activePipWindow && !activePipWindow.closed) {
     activePipWindow.close();
     activePipWindow = null;
@@ -177,8 +245,8 @@ export async function toggleMiniWidget(): Promise<boolean> {
   }).documentPictureInPicture;
 
   const win = pip
-    ? await pip.requestWindow({ width: 410, height: 126 })
-    : window.open('', 'bitchord-mini-widget', 'width=410,height=134,resizable=yes');
+    ? await pip.requestWindow({ width: 410, height: 108 })
+    : window.open('', 'bitchord-mini-widget', 'width=410,height=116,resizable=yes');
 
   if (!win) return false;
   activePipWindow = win;
@@ -198,11 +266,11 @@ export async function toggleMiniWidget(): Promise<boolean> {
         height: 100vh;
         overflow: hidden;
         user-select: none;
-        background: linear-gradient(125deg, rgba(var(--mw-glow), 0.24), rgba(var(--mw-bg), 0.92) 48%, rgba(16, 18, 24, 0.96));
+        background: linear-gradient(125deg, rgba(var(--mw-glow), 0.28), rgba(var(--mw-bg), 0.94) 50%, rgba(16, 18, 24, 0.96));
         color: #fff;
         display: flex;
         align-items: center;
-        padding: 10px;
+        padding: 0;
         transition: background 0.45s ease;
       }
       .glass {
@@ -212,18 +280,12 @@ export async function toggleMiniWidget(): Promise<boolean> {
         display: flex;
         align-items: center;
         gap: 12px;
-        padding: 10px 14px;
-        border-radius: 18px;
-        background: linear-gradient(115deg, rgba(var(--mw-glow), 0.14), rgba(var(--mw-bg), 0.56) 50%, rgba(var(--mw-glow), 0.12));
+        padding: 12px 14px;
+        background: linear-gradient(115deg, rgba(var(--mw-glow), 0.16), rgba(var(--mw-bg), 0.54) 50%, rgba(var(--mw-glow), 0.14));
         backdrop-filter: blur(28px) saturate(1.75);
         -webkit-backdrop-filter: blur(28px) saturate(1.75);
-        border: 1px solid rgba(255, 255, 255, 0.15);
-        box-shadow:
-          0 14px 36px rgba(0, 0, 0, 0.42),
-          -8px 0 24px rgba(var(--mw-glow), 0.22),
-          8px 0 24px rgba(var(--mw-glow), 0.18),
-          inset 0 1px 0 rgba(255, 255, 255, 0.15);
-        transition: background 0.45s ease, box-shadow 0.45s ease;
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+        transition: background 0.45s ease;
       }
       #mw-art {
         width: 62px;
@@ -259,15 +321,8 @@ export async function toggleMiniWidget(): Promise<boolean> {
         text-overflow: ellipsis;
         margin-bottom: 6px;
       }
-      #mw-wave-wrap {
-        cursor: pointer;
-      }
-      #mw-wave {
-        display: flex;
-        align-items: center;
-        gap: 2px;
-        height: 18px;
-      }
+      #mw-wave-wrap { cursor: pointer; }
+      #mw-wave { display: flex; align-items: center; gap: 2px; height: 18px; }
       .times {
         display: flex;
         justify-content: space-between;
