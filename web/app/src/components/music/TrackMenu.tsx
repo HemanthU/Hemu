@@ -9,6 +9,7 @@ import {
   useSignedIn,
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
+import { PlayerControlMenuItems, SleepTimerChoices } from '@/shell/PlayerExtrasMenu';
 import { usePlayer } from '@/state/player';
 
 function PlaylistChoices({ videoId, onDone, onBack }: { videoId: string; onDone: () => void; onBack: () => void }) {
@@ -86,15 +87,20 @@ function TrackMenuItems({
   track,
   onClose,
   videoAction,
+  includePlayerOptions,
 }: {
   track: Track;
   onClose: () => void;
   videoAction?: TrackVideoAction;
+  includePlayerOptions?: boolean;
 }) {
-  const [view, setView] = useState<'main' | 'playlists'>('main');
+  const [view, setView] = useState<'main' | 'playlists' | 'sleep'>('main');
   const signedIn = useSignedIn();
   if (view === 'playlists') {
     return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
+  }
+  if (view === 'sleep') {
+    return <SleepTimerChoices onDone={onClose} onBack={() => setView('main')} />;
   }
   const { playNext, addToQueue, switchCurrentStream, nowPlaying } = usePlayer.getState();
   const isCurrent = nowPlaying?.videoId === track.videoId;
@@ -171,6 +177,12 @@ function TrackMenuItems({
         </MenuItem>
       )}
       {signedIn && <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} />}
+      {includePlayerOptions && (
+        <>
+          <MenuSeparator />
+          <PlayerControlMenuItems onClose={onClose} onOpenSleepTimer={() => setView('sleep')} />
+        </>
+      )}
     </>
   );
 }
@@ -185,6 +197,7 @@ export function TrackMenu({
   placement,
   onOpenChange,
   videoAction,
+  includePlayerOptions,
 }: {
   track: Track;
   className?: string;
@@ -193,6 +206,8 @@ export function TrackMenu({
   /** Told when the menu opens and closes; most mounts don't need to know. */
   onOpenChange?: (open: boolean) => void;
   videoAction?: TrackVideoAction;
+  /** Include Sleep Timer and Floating Mini Player controls (used in the main player). */
+  includePlayerOptions?: boolean;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
@@ -217,7 +232,12 @@ export function TrackMenu({
       </button>
       {anchor && (
         <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
-          <TrackMenuItems track={track} onClose={close} videoAction={videoAction} />
+          <TrackMenuItems
+            track={track}
+            onClose={close}
+            videoAction={videoAction}
+            includePlayerOptions={includePlayerOptions}
+          />
         </Menu>
       )}
     </>
