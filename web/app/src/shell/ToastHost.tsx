@@ -13,7 +13,7 @@ export function ToastHost() {
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="flex items-center gap-2 rounded-full bg-thick-material/95 px-4 py-2 type-subhead text-primary shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 [backdrop-filter:saturate(2)_blur(24px)]"
+          className="flex items-center gap-2 rounded-xl bg-thick-material/95 px-4 py-2 type-subhead text-primary shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 [backdrop-filter:saturate(2)_blur(24px)]"
         >
           {t.kind === 'success' ? (
             <CheckCircle2 size={15} className="text-emerald-400" />
