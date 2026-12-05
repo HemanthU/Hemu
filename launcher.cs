@@ -85,9 +85,13 @@ class Program {
             this.Opacity = 0;
             this.CreateHandle();
             // 2-key Option 1: Alt + Space (Play/Pause), Alt + . (Next), Alt + , (Prev)
+            // Also register Ctrl+Alt variants so Right Alt (AltGr on international layouts) works identically.
             bool ok1 = RegisterHotKey(this.Handle, 1, 0x0001 | 0x4000, (uint)Keys.Space);
             bool ok2 = RegisterHotKey(this.Handle, 2, 0x0001 | 0x4000, (uint)Keys.OemPeriod);
             bool ok3 = RegisterHotKey(this.Handle, 3, 0x0001 | 0x4000, (uint)Keys.Oemcomma);
+            RegisterHotKey(this.Handle, 7, 0x0003 | 0x4000, (uint)Keys.Space);
+            RegisterHotKey(this.Handle, 8, 0x0003 | 0x4000, (uint)Keys.OemPeriod);
+            RegisterHotKey(this.Handle, 9, 0x0003 | 0x4000, (uint)Keys.Oemcomma);
             // Hardware media keys (if available)
             RegisterHotKey(this.Handle, 4, 0x0000, 0xB3); // VK_MEDIA_PLAY_PAUSE
             RegisterHotKey(this.Handle, 5, 0x0000, 0xB0); // VK_MEDIA_NEXT_TRACK
@@ -109,7 +113,7 @@ class Program {
         private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
             if (nCode >= 0 && (wParam == (IntPtr)WM_SYSKEYDOWN || wParam == (IntPtr)WM_KEYDOWN)) {
                 int vk = Marshal.ReadInt32(lParam);
-                bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0; // VK_MENU
+                bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0 || (GetAsyncKeyState(0xA4) & 0x8000) != 0 || (GetAsyncKeyState(0xA5) & 0x8000) != 0;
                 if (alt) {
                     if (hookSpace && vk == (int)Keys.Space) { PushCommand("toggle"); return (IntPtr)1; }
                     if (hookNext && vk == (int)Keys.OemPeriod) { PushCommand("next"); return (IntPtr)1; }
@@ -124,7 +128,7 @@ class Program {
         protected override void WndProc(ref Message m) {
             if (m.Msg == WM_HOTKEY) {
                 int id = m.WParam.ToInt32();
-                string cmd = (id == 1 || id == 4) ? "toggle" : (id == 2 || id == 5) ? "next" : (id == 3 || id == 6) ? "prev" : "";
+                string cmd = (id == 1 || id == 4 || id == 7) ? "toggle" : (id == 2 || id == 5 || id == 8) ? "next" : (id == 3 || id == 6 || id == 9) ? "prev" : "";
                 PushCommand(cmd);
             }
             base.WndProc(ref m);
@@ -133,7 +137,7 @@ class Program {
             if (disposing) {
                 if (kbHook != IntPtr.Zero) { UnhookWindowsHookEx(kbHook); kbHook = IntPtr.Zero; }
                 if (this.IsHandleCreated) {
-                    for (int i = 1; i <= 6; i++) UnregisterHotKey(this.Handle, i);
+                    for (int i = 1; i <= 9; i++) UnregisterHotKey(this.Handle, i);
                 }
             }
             base.Dispose(disposing);
