@@ -51,6 +51,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.common.Player
 import coil3.compose.AsyncImage
 import com.music.bitchord.data.model.Song
@@ -388,6 +389,63 @@ fun WebLandscapePlayerBar(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun WebLandscapePlayerBarHost(
+    song: Song?,
+    isPlaying: Boolean,
+    positionMs: () -> Long,
+    durationMs: Long,
+    shuffleEnabled: Boolean,
+    repeatMode: Int,
+    controller: androidx.media3.session.MediaController?,
+    seekEndGuardMs: Long,
+    onToggleShuffle: () -> Unit,
+    onPlayPause: () -> Unit,
+    onExpand: () -> Unit,
+) {
+    val waveformScrubberBar by com.music.bitchord.data.settings.AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
+    val liveWaveformBar by com.music.bitchord.data.settings.AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
+    androidx.compose.runtime.CompositionLocalProvider(
+        com.music.bitchord.ui.player.LocalWaveformScrubberEnabled provides waveformScrubberBar,
+        com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveformBar,
+    ) {
+        WebLandscapePlayerBar(
+            song = song,
+            isPlaying = isPlaying,
+            positionMs = positionMs,
+            durationMs = durationMs,
+            shuffleEnabled = shuffleEnabled,
+            repeatMode = repeatMode,
+            onPlayPause = onPlayPause,
+            onPrevious = { controller?.seekToPrevious() },
+            onNext = { controller?.seekToNextMediaItem() },
+            onToggleShuffle = onToggleShuffle,
+            onCycleRepeat = {
+                controller?.let {
+                    val next = when (it.repeatMode) {
+                        Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                        Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                        else -> Player.REPEAT_MODE_OFF
+                    }
+                    it.repeatMode = next
+                }
+            },
+            onSeekFraction = { fraction ->
+                controller?.let { mc ->
+                    val duration = mc.duration
+                    if (duration > 0L) {
+                        mc.seekTo(
+                            (fraction * duration).toLong()
+                                .coerceIn(0L, (duration - seekEndGuardMs).coerceAtLeast(0L)),
+                        )
+                    }
+                }
+            },
+            onExpand = onExpand,
+        )
     }
 }
 

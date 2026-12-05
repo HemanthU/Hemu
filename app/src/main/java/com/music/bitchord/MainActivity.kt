@@ -4784,51 +4784,23 @@ private fun BitChordApp(
 
         }
         if (isWebLandscapeLayout) {
-            val waveformScrubberBar by AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
-            val liveWaveformBar by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
-            CompositionLocalProvider(
-                com.music.bitchord.ui.player.LocalWaveformScrubberEnabled provides waveformScrubberBar,
-                com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveformBar,
-            ) {
-                com.music.bitchord.ui.components.WebLandscapePlayerBar(
-                    song = player.song,
-                    isPlaying = player.isPlaying,
-                    positionMs = { player.position.positionMs },
-                    durationMs = player.durationMs,
-                    shuffleEnabled = shuffleEnabled,
-                    repeatMode = player.repeatMode,
-                    onPlayPause = { togglePlayPause() },
-                    onPrevious = { controller?.seekToPrevious() },
-                    onNext = { controller?.seekToNextMediaItem() },
-                    onToggleShuffle = { controller?.toggleShuffle() },
-                    onCycleRepeat = {
-                        controller?.let {
-                            val next = when (it.repeatMode) {
-                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-                                else -> Player.REPEAT_MODE_OFF
-                            }
-                            it.repeatMode = next
-                        }
-                    },
-                    onSeekFraction = { fraction ->
-                        controller?.let { mc ->
-                            val duration = mc.duration
-                            if (duration > 0L) {
-                                mc.seekTo(
-                                    (fraction * duration).toLong()
-                                        .coerceIn(0L, (duration - SEEK_END_GUARD_MS).coerceAtLeast(0L)),
-                                )
-                            }
-                        }
-                    },
-                    onExpand = if (reducePlayerMotion) {
-                        { showNowPlaying = true }
-                    } else {
-                        playerSheetMotion::open
-                    },
-                )
-            }
+            com.music.bitchord.ui.components.WebLandscapePlayerBarHost(
+                song = player.song,
+                isPlaying = player.isPlaying,
+                positionMs = { player.position.positionMs },
+                durationMs = player.durationMs,
+                shuffleEnabled = shuffleEnabled,
+                repeatMode = player.repeatMode,
+                controller = controller,
+                seekEndGuardMs = SEEK_END_GUARD_MS,
+                onToggleShuffle = { controller?.toggleShuffle() },
+                onPlayPause = { togglePlayPause() },
+                onExpand = if (reducePlayerMotion) {
+                    { showNowPlaying = true }
+                } else {
+                    playerSheetMotion::open
+                },
+            )
         }
         }
 
