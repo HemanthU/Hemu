@@ -14,6 +14,7 @@ import { AUTOMIX_BARS } from '@/playback/automix/choices';
 import { CROSSFADE_CHOICES, usePlayer, type SleepTimerMode } from '@/state/player';
 import { useContentFilter } from '@/state/contentFilter';
 import { CURATED_WALLPAPERS, useUi, type ThemePreset } from '@/state/ui';
+import { showToast } from '@/state/toast';
 import { AppleMusicIntegration, AppleMusicToggles, CanvasToggle, DiscordIntegration, LyricSourcesAccess, SpotifyIntegration, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -98,6 +99,8 @@ export default function SettingsPage() {
   const setBackgroundBrightness = useUi((s) => s.setBackgroundBrightness);
   const backgroundPositionX = useUi((s) => s.backgroundPositionX);
   const setBackgroundPositionX = useUi((s) => s.setBackgroundPositionX);
+  const backgroundPositionY = useUi((s) => s.backgroundPositionY);
+  const setBackgroundPositionY = useUi((s) => s.setBackgroundPositionY);
   const backgroundZoom = useUi((s) => s.backgroundZoom);
   const setBackgroundZoom = useUi((s) => s.setBackgroundZoom);
   const bgFileRef = useRef<HTMLInputElement>(null);
@@ -107,7 +110,33 @@ export default function SettingsPage() {
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') setCustomBackground(reader.result);
+      const rawUrl = reader.result;
+      if (typeof rawUrl !== 'string') return;
+      const img = new Image();
+      img.onload = () => {
+        const maxDim = 1920;
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height, 1));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          setCustomBackground(rawUrl);
+          showToast('Background photo updated', 'success');
+          return;
+        }
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL('image/jpeg', 0.86);
+        setCustomBackground(compressed);
+        showToast('Background photo updated', 'success');
+      };
+      img.onerror = () => {
+        setCustomBackground(rawUrl);
+        showToast('Background photo updated', 'success');
+      };
+      img.src = rawUrl;
     };
     reader.readAsDataURL(file);
     e.target.value = '';
@@ -354,6 +383,30 @@ export default function SettingsPage() {
                   />
                   <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
                     {backgroundPositionX}%
+                  </span>
+                </div>
+              </div>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Photo Vertical Position</span>
+                  <span className={settingsUi.rowDetail}>Slide background photo up or down (0%–100%).</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={backgroundPositionY}
+                    onChange={(e) => setBackgroundPositionY(Number(e.target.value))}
+                    aria-label="Photo Vertical Position"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${backgroundPositionY}%, rgba(255,255,255,0.16) ${backgroundPositionY}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {backgroundPositionY}%
                   </span>
                 </div>
               </div>
