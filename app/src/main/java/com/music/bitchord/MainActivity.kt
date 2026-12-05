@@ -4694,32 +4694,21 @@ private fun BitChordApp(
                     }
                 }
 
-                val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
                 if (!isWebLandscapeLayout) {
-                if (glassActive) Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    // Liquid glass replaces the two stacked bars with the single
-                    // component they are stacked to imitate: the now playing
-                    // controls dock into the tab bar rather than riding above it,
-                    // and the pair folds together on scroll. See [GlassNavBar].
-                    GlassNavBar(
+                    BitChordPhoneBottomBars(
+                        glassActive = glassActive,
                         tabs = tabs,
-                        selectedIndex = selectedTab,
+                        selectedTab = selectedTab,
                         onTabSelected = onTabSelected,
-                        scrollConnection = navBarScroll,
+                        navBarScroll = navBarScroll,
                         song = player.song,
+                        queue = player.queue,
+                        queueIndex = player.queueIndex,
                         isPlaying = player.isPlaying,
-                        isLoading = playPauseBusy,
-                        animationsActive = !showNowPlaying,
-                        onPlayPause = {
-                            togglePlayPause()
-                        },
+                        playPauseBusy = playPauseBusy,
+                        showNowPlaying = showNowPlaying,
+                        hazeState = hazeState,
+                        onPlayPause = { togglePlayPause() },
                         onNext = { controller?.seekToNextMediaItem() },
                         onPrevious = { controller?.seekToPrevious() },
                         onExpand = if (reducePlayerMotion) {
@@ -4729,56 +4718,14 @@ private fun BitChordApp(
                         },
                         controlsLocked = controlsLocked,
                         onBlockedControl = showHostOnlyNotice,
-                        dock = activeDock,
-                        pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        modifier = Modifier.fillMaxWidth(),
-                        onActiveTabTap = onActiveTabTap,
-                        autoMixArtwork = miniArtwork,
-                    )
-                } else Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        // Capped and centred rather than run to the page's edges
-                        // — see [FLOATING_BAR_MAX_WIDTH]. It sits on the Column
-                        // rather than on each bar so the two are held to the same
-                        // width and keep the shared left and right edge they have
-                        // on a phone. Before fillMaxWidth, so the fill has
-                        // already been bounded by the time it is applied.
-                        .widthIn(max = FLOATING_BAR_MAX_WIDTH)
-                        .fillMaxWidth()
-                        .onSizeChanged { floatingBarsHeight.intValue = it.height },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    QueueActionNoticeHost(queueNotice)
-                    ConnectedMiniPlayerHost(
-                        playerSong = player.song,
-                        isPlaying = player.isPlaying,
-                        playPauseBusy = playPauseBusy,
-                        showNowPlaying = showNowPlaying,
-                        hazeState = hazeState,
-                        onLocalPlayPause = { togglePlayPause() },
-                        onLocalNext = { controller?.seekToNextMediaItem() },
-                        onLocalPrevious = { controller?.seekToPrevious() },
-                        onExpand = if (reducePlayerMotion) {
-                            { showNowPlaying = true }
-                        } else {
-                            playerSheetMotion::open
-                        },
-                        controlsLocked = controlsLocked,
-                        showHostOnlyNotice = showHostOnlyNotice,
                         activeDock = activeDock,
                         pull = playerSheetMotion.takeIf { !reducePlayerMotion },
-                        miniArtwork = miniArtwork,
-                        onOpenConnectDialog = { showConnectLaptopDialog = true },
-                    )
-                    FloatingBottomBar(
-                        tabs = tabs,
-                        selectedIndex = selectedTab,
-                        hazeState = hazeState,
-                        onTabSelected = onTabSelected,
                         onActiveTabTap = onActiveTabTap,
+                        onOpenConnectDialog = { showConnectLaptopDialog = true },
+                        onHeightChanged = { floatingBarsHeight.intValue = it },
+                        noticeSlot = { QueueActionNoticeHost(queueNotice) },
+                        modifier = Modifier.align(Alignment.BottomCenter),
                     )
-                }
                 }
             }
 
@@ -6641,6 +6588,98 @@ private fun LibrarySort.localizedLabel(): String = when (this) {
     LibrarySort.DEFAULT -> stringResource(R.string.sort_default)
     LibrarySort.TITLE_ASC -> stringResource(R.string.sort_title_ascending)
     LibrarySort.TITLE_DESC -> stringResource(R.string.sort_title_descending)
+}
+
+@Composable
+private fun BitChordPhoneBottomBars(
+    glassActive: Boolean,
+    tabs: List<BottomTab>,
+    selectedTab: Int,
+    onTabSelected: (Int) -> Unit,
+    navBarScroll: com.music.bitchord.ui.components.floatingtabbar.FloatingTabBarScrollConnection,
+    song: com.music.bitchord.data.model.Song?,
+    queue: List<com.music.bitchord.data.model.Song>,
+    queueIndex: Int,
+    isPlaying: Boolean,
+    playPauseBusy: Boolean,
+    showNowPlaying: Boolean,
+    hazeState: HazeState,
+    onPlayPause: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onExpand: () -> Unit,
+    controlsLocked: Boolean,
+    onBlockedControl: () -> Unit,
+    activeDock: PlayerDock?,
+    pull: PlayerSheetMotion?,
+    onActiveTabTap: () -> Unit,
+    onOpenConnectDialog: () -> Unit,
+    onHeightChanged: (Int) -> Unit,
+    noticeSlot: @Composable () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val miniArtwork = rememberMiniAutoMixArtwork(song, queue, queueIndex)
+    if (glassActive) Column(
+        modifier = modifier
+            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+            .fillMaxWidth()
+            .onSizeChanged { onHeightChanged(it.height) },
+    ) {
+        noticeSlot()
+        GlassNavBar(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            onTabSelected = onTabSelected,
+            scrollConnection = navBarScroll,
+            song = song,
+            isPlaying = isPlaying,
+            isLoading = playPauseBusy,
+            animationsActive = !showNowPlaying,
+            onPlayPause = onPlayPause,
+            onNext = onNext,
+            onPrevious = onPrevious,
+            onExpand = onExpand,
+            controlsLocked = controlsLocked,
+            onBlockedControl = onBlockedControl,
+            dock = activeDock,
+            pull = pull,
+            modifier = Modifier.fillMaxWidth(),
+            onActiveTabTap = onActiveTabTap,
+            autoMixArtwork = miniArtwork,
+        )
+    } else Column(
+        modifier = modifier
+            .widthIn(max = FLOATING_BAR_MAX_WIDTH)
+            .fillMaxWidth()
+            .onSizeChanged { onHeightChanged(it.height) },
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        noticeSlot()
+        ConnectedMiniPlayerHost(
+            playerSong = song,
+            isPlaying = isPlaying,
+            playPauseBusy = playPauseBusy,
+            showNowPlaying = showNowPlaying,
+            hazeState = hazeState,
+            onLocalPlayPause = onPlayPause,
+            onLocalNext = onNext,
+            onLocalPrevious = onPrevious,
+            onExpand = onExpand,
+            controlsLocked = controlsLocked,
+            showHostOnlyNotice = onBlockedControl,
+            activeDock = activeDock,
+            pull = pull,
+            miniArtwork = miniArtwork,
+            onOpenConnectDialog = onOpenConnectDialog,
+        )
+        FloatingBottomBar(
+            tabs = tabs,
+            selectedIndex = selectedTab,
+            hazeState = hazeState,
+            onTabSelected = onTabSelected,
+            onActiveTabTap = onActiveTabTap,
+        )
+    }
 }
 
 /**
