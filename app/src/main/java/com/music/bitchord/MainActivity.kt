@@ -3177,6 +3177,7 @@ private fun BitChordApp(
                 val bgModel = AppSettings.customPortraitPath.collectAsStateWithLifecycle().value?.let { java.io.File(it) }
                 val bgFade = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
                 val bgBright = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
+                val bgZoom = AppSettings.backgroundZoom.collectAsStateWithLifecycle().value
                 com.music.bitchord.ui.screens.PortraitBackgroundLayer(
                     showBackgroundPortrait = showBg,
                     backgroundPortraitOpacity = bgOpacity,
@@ -3184,6 +3185,7 @@ private fun BitChordApp(
                     portraitModel = bgModel,
                     backgroundFadeEnabled = bgFade,
                     backgroundBrightness = bgBright,
+                    backgroundZoom = bgZoom,
                 )
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
