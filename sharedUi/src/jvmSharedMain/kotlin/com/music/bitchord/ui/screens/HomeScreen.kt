@@ -122,12 +122,19 @@ fun PortraitBackgroundLayer(
     portraitModel: Any?,
     backgroundFadeEnabled: Boolean = false,
     backgroundBrightness: Float = 1.0f,
+    backgroundZoom: Float = 1.0f,
 ) {
     if (!showBackgroundPortrait) return
+    val totalScale = kotlin.math.max(if (portraitAlignmentX != 0.5f) 1.35f else 1f, backgroundZoom)
     val bgAlign = BiasAlignment((portraitAlignmentX * 2f - 1f).coerceIn(-1f, 1f), -0.2f)
     val bgMod = Modifier
         .fillMaxSize()
-        .graphicsLayer { alpha = backgroundPortraitOpacity.coerceIn(0.05f, 1.0f) }
+        .graphicsLayer {
+            alpha = backgroundPortraitOpacity.coerceIn(0.05f, 1.0f)
+            scaleX = totalScale
+            scaleY = totalScale
+            translationX = (0.5f - portraitAlignmentX) * size.width * (totalScale - 1f)
+        }
     val brightFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
         androidx.compose.ui.graphics.ColorMatrix().apply {
             setToScale(backgroundBrightness, backgroundBrightness, backgroundBrightness, 1f)
