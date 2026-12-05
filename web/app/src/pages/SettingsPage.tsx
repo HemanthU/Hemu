@@ -11,8 +11,9 @@ import { useParty } from '@/party/useParty';
 import { useHistorySettings } from '@/playback/historyReporting';
 import { Select } from '@/components/Select';
 import { AUTOMIX_BARS } from '@/playback/automix/choices';
-import { CROSSFADE_CHOICES, usePlayer } from '@/state/player';
-import { useUi, type ThemePreset } from '@/state/ui';
+import { CROSSFADE_CHOICES, usePlayer, type SleepTimerMode } from '@/state/player';
+import { useContentFilter } from '@/state/contentFilter';
+import { CURATED_WALLPAPERS, useUi, type ThemePreset } from '@/state/ui';
 import { AppleMusicIntegration, AppleMusicToggles, CanvasToggle, DiscordIntegration, LyricSourcesAccess, SpotifyIntegration, Toggle } from './IntegrationSettings';
 import { settingsUi } from './settingsStyles';
 
@@ -25,6 +26,7 @@ const THEMES: { id: ThemePreset; name: string; swatch: string }[] = [
 ];
 
 const LyricsSettings = lazy(() => import('@/shell/LyricsSettings').then((m) => ({ default: m.LyricsSettings })));
+const AudioDspPanel = lazy(() => import('@/shell/AudioDspPanel').then((m) => ({ default: m.AudioDspPanel })));
 
 /** An integration's coloured glyph, as on the Extension page. */
 function Glyph({ Icon, color, ink }: { Icon: ComponentType<{ size?: number }>; color: string; ink?: string }) {
@@ -74,9 +76,12 @@ export default function SettingsPage() {
   const showNerdStats = usePlayer((s) => s.showNerdStats);
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const playbackRate = usePlayer((s) => s.playbackRate);
+  const autoUnpause = usePlayer((s) => s.autoUnpause);
+  const dsp = usePlayer((s) => s.dsp);
+  const sleepTimerMode = usePlayer((s) => s.sleepTimerMode);
   const shareHistory = useHistorySettings((s) => s.share);
   const setShareHistory = useHistorySettings((s) => s.setShare);
-  const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setWaveformScrubber, setPlaybackRate } = usePlayer.getState();
+  const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setWaveformScrubber, setPlaybackRate, setAutoUnpause, setDsp, setSleepTimer } = usePlayer.getState();
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const glassMorphism = useUi((s) => s.glassMorphism);
@@ -87,6 +92,10 @@ export default function SettingsPage() {
   const setBackgroundOpacity = useUi((s) => s.setBackgroundOpacity);
   const backgroundFade = useUi((s) => s.backgroundFade);
   const setBackgroundFade = useUi((s) => s.setBackgroundFade);
+  const backgroundBlur = useUi((s) => s.backgroundBlur);
+  const setBackgroundBlur = useUi((s) => s.setBackgroundBlur);
+  const backgroundBrightness = useUi((s) => s.backgroundBrightness);
+  const setBackgroundBrightness = useUi((s) => s.setBackgroundBrightness);
   const bgFileRef = useRef<HTMLInputElement>(null);
 
   const onPickBackground = (e: ChangeEvent<HTMLInputElement>) => {
@@ -99,6 +108,9 @@ export default function SettingsPage() {
     reader.readAsDataURL(file);
     e.target.value = '';
   };
+  const hideExplicit = useContentFilter((s) => s.hideExplicit);
+  const hideAiGenerated = useContentFilter((s) => s.hideAiGenerated);
+  const { setHideExplicit, setHideAiGenerated } = useContentFilter.getState();
   const [lyrics, setLyrics] = useState(false);
   const present = extension.state === 'present';
   const discordText =
@@ -236,6 +248,29 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+          <div className="flex flex-col gap-2.5 px-4 pb-3.5">
+            <span className="type-caption-1 font-medium text-secondary">Curated Wallpapers</span>
+            <div className="grid grid-cols-3 gap-2.5">
+              {CURATED_WALLPAPERS.map((w) => {
+                const active = customBackground === w.url;
+                return (
+                  <button
+                    key={w.id}
+                    type="button"
+                    onClick={() => setCustomBackground(active ? null : w.url)}
+                    className={`flex items-center gap-2.5 rounded-xl p-2 border transition cursor-pointer ${
+                      active
+                        ? 'border-key bg-white/10 ring-2 ring-key/40'
+                        : 'border-white/10 bg-white/5 hover:bg-white/10'
+                    }`}
+                  >
+                    <span className="size-6 flex-none rounded-md border border-white/20" style={{ background: w.preview }} />
+                    <span className="type-caption-1 font-semibold text-primary truncate">{w.name}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           {customBackground && (
             <>
               <div className={settingsUi.row}>
@@ -261,6 +296,60 @@ export default function SettingsPage() {
                   />
                   <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
                     {Math.round(backgroundOpacity * 100)}%
+                  </span>
+                </div>
+              </div>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Background Blur</span>
+                  <span className={settingsUi.rowDetail}>Soften the wallpaper behind cards and text (0px–24px).</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={0}
+                    max={24}
+                    step={1}
+                    value={backgroundBlur}
+                    onChange={(e) => setBackgroundBlur(Number(e.target.value))}
+                    aria-label="Background Blur"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${Math.round(
+                        (backgroundBlur / 24) * 100,
+                      )}%, rgba(255,255,255,0.16) ${Math.round((backgroundBlur / 24) * 100)}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {backgroundBlur}px
+                  </span>
+                </div>
+              </div>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Background Brightness</span>
+                  <span className={settingsUi.rowDetail}>Adjust wallpaper brightness (30%–150%).</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={30}
+                    max={150}
+                    step={5}
+                    value={Math.round(backgroundBrightness * 100)}
+                    onChange={(e) => setBackgroundBrightness(Number(e.target.value) / 100)}
+                    aria-label="Background Brightness"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${Math.round(
+                        ((backgroundBrightness * 100 - 30) / 120) * 100,
+                      )}%, rgba(255,255,255,0.16) ${Math.round(
+                        ((backgroundBrightness * 100 - 30) / 120) * 100,
+                      )}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {Math.round(backgroundBrightness * 100)}%
                   </span>
                 </div>
               </div>
@@ -333,12 +422,51 @@ export default function SettingsPage() {
               onChange={setPlaybackRate}
             />
           </label>
+          <label className={settingsUi.controlRow}>
+            <span>Sleep Timer</span>
+            <Select<SleepTimerMode>
+              label="Sleep Timer"
+              value={sleepTimerMode}
+              options={[
+                { value: 'off', label: 'Off' },
+                { value: '15m', label: '15 minutes' },
+                { value: '30m', label: '30 minutes' },
+                { value: '45m', label: '45 minutes' },
+                { value: '60m', label: '1 hour' },
+                { value: 'end-of-track', label: 'End of current track' },
+              ]}
+              onChange={setSleepTimer}
+            />
+          </label>
           <Toggle
             label="Show Stats for Nerds"
             detail="Codec, bitrate and sample rate under the artist in the full-screen player, and what Automix is doing."
             checked={showNerdStats}
             onChange={setShowNerdStats}
           />
+          <Toggle
+            label="Auto-Unpause"
+            detail="Automatically resume playback if the browser or OS pauses unexpectedly without your input."
+            checked={autoUnpause}
+            onChange={setAutoUnpause}
+          />
+          <Toggle
+            label="Dynamic Range Compressor"
+            detail="Levels out loud peaks and quiet passages for consistent listening volume."
+            checked={dsp.compressorEnabled}
+            onChange={(on) => setDsp({ compressorEnabled: on })}
+          />
+          <Toggle
+            label="Parametric Equalizer & AutoEQ"
+            detail="10-band graphic EQ with AutoEQ headphone profile (.txt) import."
+            checked={dsp.eqEnabled}
+            onChange={(on) => setDsp({ eqEnabled: on })}
+          />
+          {dsp.eqEnabled && (
+            <Suspense fallback={null}>
+              <AudioDspPanel />
+            </Suspense>
+          )}
         </section>
         {automix && (
           <p className={settingsUi.footer}>
@@ -347,6 +475,22 @@ export default function SettingsPage() {
             them. Songs it can’t read in time play to the end and crossfade. Based on AutoMix by David Finnegan (AGPL-3.0).
           </p>
         )}
+
+        <h2 className={settingsUi.sectionHeader}>Content &amp; Discovery</h2>
+        <section className={settingsUi.group}>
+          <Toggle
+            label="Hide Explicit Tracks"
+            detail="Filter out tracks marked explicit from AutoPlay and Smart Playlists."
+            checked={hideExplicit}
+            onChange={setHideExplicit}
+          />
+          <Toggle
+            label="Hide AI-Generated Music"
+            detail="Skip tracks tagged as AI covers or generated by AI music tools in AutoPlay."
+            checked={hideAiGenerated}
+            onChange={setHideAiGenerated}
+          />
+        </section>
 
         <h2 className={settingsUi.sectionHeader}>Lyrics</h2>
         <section className={settingsUi.group}>

@@ -21,6 +21,9 @@ import {
   type QueueSource,
 } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
+import { DEFAULT_DSP_SETTINGS, type DspSettings } from '@/playback/audio/dsp';
+import { useContentFilter, isTrackAllowed } from '@/state/contentFilter';
+import { useSmartLibrary } from '@/data/smartPlaylists';
 import type { LoadedTrack, StreamStats, YouTubeEngine } from '@/playback/youtube/engine';
 import { clearExclusions } from '@/playback/youtube/resolver';
 import type { AutomixGraph, AutoDJSnapshot } from '@/playback/automix';
@@ -40,6 +43,7 @@ export interface NowPlaying {
 
 export type PlayerStatus = 'idle' | 'loading' | 'playing' | 'paused' | 'buffering' | 'error';
 export type RepeatMode = 'off' | 'all' | 'one';
+export type SleepTimerMode = 'off' | '15m' | '30m' | '45m' | '60m' | 'end-of-track';
 
 /** Crossfade lengths offered, in seconds; 0 is off. */
 export const CROSSFADE_CHOICES = [0, 3, 6, 9, 12] as const;
@@ -61,6 +65,10 @@ interface Settings {
   /** Display discrete audio waveform spectrum bars (mobile app style) instead of a flat line. */
   waveformScrubber: boolean;
   playbackRate: number;
+  /** Keep playing if the browser/OS pauses playback without user action. */
+  autoUnpause: boolean;
+  /** Parametric/Graphic EQ, AutoEQ profile, and dynamic range compressor. */
+  dsp: DspSettings;
 }
 
 interface PlayerState extends Settings {
@@ -77,6 +85,9 @@ interface PlayerState extends Settings {
   automixState: AutoDJSnapshot | null;
   /** A loop mix is playing from its decks: read the position from getPlayhead(), not the element. */
   mixing: boolean;
+  sleepTimerMode: SleepTimerMode;
+  sleepTimerEnd: number | null;
+  setSleepTimer: (mode: SleepTimerMode) => void;
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
   playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
@@ -108,6 +119,10 @@ interface PlayerState extends Settings {
   setShowNerdStats: (on: boolean) => void;
   setWaveformScrubber: (on: boolean) => void;
   setPlaybackRate: (rate: number) => void;
+  setAutoUnpause: (on: boolean) => void;
+  setDsp: (patch: Partial<DspSettings>) => void;
+  /** Swap the currently playing track's stream to a different videoId while preserving position. */
+  switchCurrentStream: (videoId: string) => Promise<void>;
 }
 
 // ---- Settings, kept across visits ---------------------------------------------------
@@ -125,21 +140,28 @@ const DEFAULT_SETTINGS: Settings = {
   showNerdStats: false,
   waveformScrubber: true,
   playbackRate: 1,
+  autoUnpause: false,
+  dsp: DEFAULT_DSP_SETTINGS,
 };
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...(JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>) };
+    const parsed = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<Settings>;
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      dsp: { ...DEFAULT_DSP_SETTINGS, ...(parsed.dsp ?? {}) },
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
 }
 
 function saveSettings(state: Settings) {
-  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate } = state;
+  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp } = state;
   localStorage.setItem(
     SETTINGS_KEY,
-    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate }),
+    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp }),
   );
 }
 
@@ -301,6 +323,7 @@ function ensureAutomix(): Promise<AutomixGraph | null> {
       (snap) => usePlayer.setState({ automixState: snap }),
     );
     graph = built;
+    built.dsp.applySettings(usePlayer.getState().dsp);
     applyVolumes();
     if (import.meta.env.DEV) Object.assign(window, { __bcAutomix: built, __bcAnalyzer: analyzer });
     return built;
@@ -379,6 +402,19 @@ function syncAutomix() {
   });
 }
 
+let userPaused = false;
+let lastAutoUnpauseAt = 0;
+
+function syncDsp() {
+  const { dsp } = usePlayer.getState();
+  if (!graph && !dsp.eqEnabled && !dsp.compressorEnabled) return;
+  void ensureAutomix().then((g) => {
+    if (!g) return;
+    void g.ctx.resume();
+    g.dsp.applySettings(usePlayer.getState().dsp);
+  });
+}
+
 function extensionReady(): boolean {
   const detected = queryClient.getQueryData<DetectedExtension | null>(extensionQueryKey);
   return !!detected?.info.capabilities.includes('yt');
@@ -439,6 +475,26 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   deck: 0,
   automixState: null,
   mixing: false,
+  sleepTimerMode: 'off',
+  sleepTimerEnd: null,
+
+  setSleepTimer(mode) {
+    if (sleepTimerHandle) {
+      clearTimeout(sleepTimerHandle);
+      sleepTimerHandle = null;
+    }
+    const mins = mode === '15m' ? 15 : mode === '30m' ? 30 : mode === '45m' ? 45 : mode === '60m' ? 60 : 0;
+    if (mins > 0) {
+      const endAt = Date.now() + mins * 60_000;
+      set({ sleepTimerMode: mode, sleepTimerEnd: endAt });
+      sleepTimerHandle = setTimeout(() => {
+        sleepTimerHandle = null;
+        fadeOutAndPause();
+      }, mins * 60_000);
+    } else {
+      set({ sleepTimerMode: mode, sleepTimerEnd: null });
+    }
+  },
 
   playTracks(tracks, startIndex, source) {
     if (!tracks.length) return;
@@ -555,12 +611,15 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     // A listener in a party the host has locked: the press moves this device alone.
     if (partyHooks?.onLockedTransport(resuming)) return;
     if (!audio || status === 'error') {
+      userPaused = false;
       // A stopped or failed track starts again from where it was.
       void startAt(index, { startSec: audio?.currentTime ?? 0 });
     } else if (audio.paused) {
+      userPaused = false;
       // In a party, a resume waits for the instant the server schedules for everyone.
       if (!partyHooks?.shouldDeferPlay()) void audio.play().catch((e: unknown) => trackLog.w(`play() refused: ${String(e)}`));
     } else {
+      userPaused = true;
       cancelCrossfade();
       audio.pause();
     }
@@ -663,6 +722,29 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
       if (d.audio) d.audio.playbackRate = playbackRate;
     });
     saveSettings(get());
+  },
+
+  setAutoUnpause(autoUnpause) {
+    set({ autoUnpause });
+    saveSettings(get());
+  },
+
+  setDsp(patch) {
+    const next = { ...get().dsp, ...patch };
+    set({ dsp: next });
+    saveSettings(get());
+    syncDsp();
+  },
+
+  async switchCurrentStream(videoId) {
+    const { queue, index, nowPlaying } = get();
+    const entry = queue[index];
+    if (!entry || !nowPlaying) return;
+    const pos = getAudio()?.currentTime ?? 0;
+    const updatedTrack: Track = { ...entry.track, videoId };
+    const nextQueue = queue.map((item, i) => (i === index ? { ...item, track: updatedTrack } : item));
+    set({ queue: nextQueue });
+    await startAt(index, { startSec: pos });
   },
 }));
 
@@ -845,10 +927,12 @@ function refillAutoplay(force = false, anySeed = false): Promise<void> {
     try {
       const { fetchRadio } = await import('@/data/music/api');
       const { candidates, seedIsVideo } = await fetchRadio(seed.videoId);
+      const filter = useContentFilter.getState();
+      const filtered = candidates.filter((c) => isTrackAllowed(c.track, filter));
       const current = usePlayer.getState();
       const extra = extendStation(
         current.queue.map((e) => e.track),
-        candidates,
+        filtered,
         needed,
         seedIsVideo,
       );
@@ -1005,6 +1089,7 @@ function applyTrack(track: LoadedTrack, from?: Track) {
     stream: { ...track.stream, client: track.client },
   };
   usePlayer.setState({ nowPlaying, error: null });
+  if (from) useSmartLibrary.getState().recordPlay(from);
   updateMediaSession(nowPlaying);
   followVideo();
 }
@@ -1014,6 +1099,31 @@ function followVideo() {
   const deck = decks?.[active];
   if (!deck) return;
   void import('@/playback/youtube/videoDeck').then((m) => m.followVideo(deck.engine, deck.audio));
+}
+
+let sleepTimerHandle: ReturnType<typeof setTimeout> | null = null;
+
+function fadeOutAndPause() {
+  const audio = getAudio();
+  const prevVol = usePlayer.getState().volume;
+  usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null });
+  if (!audio || audio.paused) return;
+  userPaused = true;
+  const steps = 15;
+  const stepMs = 150;
+  let step = 0;
+  const startVol = audio.volume;
+  const iv = setInterval(() => {
+    step++;
+    const ratio = Math.max(0, 1 - step / steps);
+    audio.volume = startVol * ratio;
+    if (step >= steps) {
+      clearInterval(iv);
+      audio.pause();
+      audio.volume = prevVol;
+      usePlayer.setState({ status: 'paused' });
+    }
+  }, stepMs);
 }
 
 const endedListeners = new Set<() => void>();
@@ -1032,10 +1142,26 @@ function bindElement(deck: Deck, n: number) {
     if (usePlayer.getState().status === 'error' && status !== 'playing') return;
     usePlayer.setState({ status });
   };
-  element.addEventListener('playing', () => set('playing'));
+  element.addEventListener('playing', () => {
+    userPaused = false;
+    set('playing');
+  });
   element.addEventListener('pause', () => {
     // player.unload() during track switching fires a synthetic pause; ignore it while loading.
     if (!element.ended && usePlayer.getState().status !== 'loading') {
+      const now = Date.now();
+      if (
+        inFront() &&
+        !holding &&
+        !userPaused &&
+        usePlayer.getState().autoUnpause &&
+        usePlayer.getState().status === 'playing' &&
+        now - lastAutoUnpauseAt > 1500
+      ) {
+        lastAutoUnpauseAt = now;
+        void element.play().catch(() => set('paused'));
+        return;
+      }
       set('paused');
     }
   });
@@ -1043,6 +1169,10 @@ function bindElement(deck: Deck, n: number) {
   element.addEventListener('ended', () => {
     if (!inFront() || holding) return;
     endedListeners.forEach((listener) => listener());
+    if (usePlayer.getState().sleepTimerMode === 'end-of-track') {
+      usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null, status: 'paused' });
+      return;
+    }
     // The track ran out before the crossfade's next one could start: give up
     // on the fade and play the next track here. Waiting on it was silence for
     // as long as that load took, which on a slow or failing load (each client

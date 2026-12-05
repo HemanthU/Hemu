@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, ListEnd, ListPlus, ListStart, MoreHorizontal, Star } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, Video } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -76,21 +76,100 @@ function AccountItems({ track, onClose, onPlaylists }: { track: Track; onClose: 
   );
 }
 
-function TrackMenuItems({ track, onClose }: { track: Track; onClose: () => void }) {
+export interface TrackVideoAction {
+  loading?: boolean;
+  active: boolean;
+  onToggle: () => void;
+}
+
+function TrackMenuItems({
+  track,
+  onClose,
+  videoAction,
+}: {
+  track: Track;
+  onClose: () => void;
+  videoAction?: TrackVideoAction;
+}) {
   const [view, setView] = useState<'main' | 'playlists'>('main');
   const signedIn = useSignedIn();
   if (view === 'playlists') {
     return <PlaylistChoices videoId={track.videoId} onDone={onClose} onBack={() => setView('main')} />;
   }
-  const { playNext, addToQueue } = usePlayer.getState();
+  const { playNext, addToQueue, switchCurrentStream, nowPlaying } = usePlayer.getState();
+  const isCurrent = nowPlaying?.videoId === track.videoId;
   return (
     <>
+      {videoAction && (
+        <>
+          <MenuItem
+            icon={<Video size={15} />}
+            disabled={videoAction.loading}
+            onSelect={() => {
+              videoAction.onToggle();
+              onClose();
+            }}
+          >
+            {videoAction.loading
+              ? 'Finding Music Video…'
+              : videoAction.active
+                ? 'Hide Music Video'
+                : 'Switch to Music Video'}
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      )}
       <MenuItem icon={<ListStart size={15} />} onSelect={() => (onClose(), playNext([track]))}>
         Play Next
       </MenuItem>
       <MenuItem icon={<ListEnd size={15} />} onSelect={() => (onClose(), addToQueue([track]))}>
         Add to Queue
       </MenuItem>
+      <MenuItem
+        icon={<HardDriveDownload size={15} />}
+        onSelect={() => {
+          onClose();
+          void import('@/playback/offlineCache').then((m) =>
+            m.cacheAndDownloadTrack(
+              track.videoId,
+              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+              false,
+            ),
+          );
+        }}
+      >
+        Save Offline
+      </MenuItem>
+      <MenuItem
+        icon={<Download size={15} />}
+        onSelect={() => {
+          onClose();
+          void import('@/playback/offlineCache').then((m) =>
+            m.cacheAndDownloadTrack(
+              track.videoId,
+              { title: track.title, artist: track.artists.map((a) => a.name).join(', '), artworkUrl: track.thumbnail ?? null },
+              true,
+            ),
+          );
+        }}
+      >
+        Download Audio (.m4a)
+      </MenuItem>
+      {isCurrent && (
+        <MenuItem
+          icon={<ArrowLeftRight size={15} />}
+          onSelect={() => {
+            onClose();
+            const raw = window.prompt('Enter replacement YouTube Video ID or URL:', track.videoId);
+            if (!raw) return;
+            const match = /(?:v=|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(raw.trim());
+            const id = match?.[1] ?? raw.trim();
+            if (id && id !== track.videoId) void switchCurrentStream(id);
+          }}
+        >
+          Switch Stream (Video ID)
+        </MenuItem>
+      )}
       {signedIn && <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} />}
     </>
   );
@@ -105,6 +184,7 @@ export function TrackMenu({
   className,
   placement,
   onOpenChange,
+  videoAction,
 }: {
   track: Track;
   className?: string;
@@ -112,6 +192,7 @@ export function TrackMenu({
   placement?: MenuPlacement;
   /** Told when the menu opens and closes; most mounts don't need to know. */
   onOpenChange?: (open: boolean) => void;
+  videoAction?: TrackVideoAction;
 }) {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = useCallback(() => setAnchor(null), []);
@@ -136,7 +217,7 @@ export function TrackMenu({
       </button>
       {anchor && (
         <Menu anchor={anchor} placement={placement} onClose={close} label={track.title}>
-          <TrackMenuItems track={track} onClose={close} />
+          <TrackMenuItems track={track} onClose={close} videoAction={videoAction} />
         </Menu>
       )}
     </>
