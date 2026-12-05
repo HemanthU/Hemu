@@ -89,6 +89,7 @@ import com.music.bitchord.playback.audio.DirectAudioProbe
 import com.music.bitchord.playback.audio.OutputNegotiator
 import com.music.bitchord.playback.audio.PcmEncoding
 import com.music.bitchord.playback.audio.SourceDescriptor
+import com.music.bitchord.playback.audio.bitperfect.AndroidIdleReleaseScheduler
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectAudioSink
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectOutput
 import com.music.bitchord.playback.audio.bitperfect.BitPerfectRoutingSink
@@ -106,6 +107,7 @@ import com.music.bitchord.data.OfflinePlaylists
 import com.music.bitchord.data.canvas.CanvasRepository
 import com.music.bitchord.data.innertube.InnertubeParser
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.lyrics.CustomLyricsStore
 import com.music.bitchord.data.lyrics.EmbeddedLyrics
 import com.music.bitchord.data.lyrics.LyricLine
 import com.music.bitchord.data.lyrics.LyricsRepository
@@ -157,6 +159,7 @@ import com.music.bitchord.playback.smart.AutomixAnalysisSource
 import com.music.bitchord.playback.smart.VersionAudioAligner
 import com.music.bitchord.ui.player.discardBlockedAutoMixAmbient
 import com.music.bitchord.ui.player.prefetchAutoMixArtwork
+import com.music.bitchord.widget.LyricsWidget
 import com.music.bitchord.widget.MediaWidget
 import com.music.bitchord.widget.MediaWidgetSnapshot
 import com.music.bitchord.wear.WearBridge
@@ -780,6 +783,7 @@ class PlaybackService : MediaLibraryService() {
     private var discordPresenceUp = false
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
+    private var mcpServer: com.music.bitchord.mcp.HemuMcpServer? = null
 
     /** Canonical context owner for the active local bounded album/playlist. */
     private val boundedContextRegistry = ContextRegistry { snapshot ->
@@ -974,6 +978,7 @@ class PlaybackService : MediaLibraryService() {
     private var serviceLyricsJob: Job? = null
     private var serviceLyrics: List<LyricLine>? = null
     private var lastPublishedSubtitle: String? = null
+    private var lastPublishedLyric: String? = null
     private var lyricsTickerJob: Job? = null
 
     /**
@@ -1464,6 +1469,21 @@ class PlaybackService : MediaLibraryService() {
                 .build()
                 .apply { setSmallIcon(R.drawable.ic_notification_logo) },
         )
+
+        scope.launch {
+            AppSettings.mcpServerEnabled.collect { enabled ->
+                if (enabled) {
+                    if (mcpServer == null) {
+                        mcpServer = com.music.bitchord.mcp.HemuMcpServer(buildMcpHost()).also {
+                            runCatching { it.start() }
+                        }
+                    }
+                } else {
+                    mcpServer?.stop()
+                    mcpServer = null
+                }
+            }
+        }
 
         // Both the player screen and notification route their Shuffle command
         // here. Observe its state so either surface's icon follows the queue
@@ -1958,6 +1978,7 @@ class PlaybackService : MediaLibraryService() {
         } else {
             MediaWidgetSnapshot.save(this, MediaWidgetSnapshot.EMPTY)
             MediaWidget.refresh(this)
+            LyricsWidget.refresh(this)
         }
         // History pings fire once a track is actually audible — both when
         // playback starts and when the queue moves on while already playing.
@@ -7029,9 +7050,11 @@ class PlaybackService : MediaLibraryService() {
             isLiked = liked,
             canLike = canLike(exoPlayer.currentMediaItem),
             shuffleEnabled = QueueShuffle.enabled.value,
+            currentLyric = lastPublishedLyric,
         )
         MediaWidgetSnapshot.save(this, snapshot)
         MediaWidget.refresh(this)
+        LyricsWidget.refresh(this)
         // The watch app follows the widget — same moments, same snapshot.
         WearBridge.publish(this, snapshot, reported, playing)
     }
@@ -7662,7 +7685,7 @@ class PlaybackService : MediaLibraryService() {
             )
             // In front of everything above: a track the bit-perfect output can
             // carry skips the DSP chain and Media3's sink altogether.
-            return BitPerfectRoutingSink(precision, BitPerfectAudioSink(BitPerfectOutput.forContext(context)))
+            return BitPerfectRoutingSink(precision, BitPerfectAudioSink(BitPerfectOutput.forContext(context), idleScheduler = AndroidIdleReleaseScheduler()))
         }
     }
 
@@ -8613,7 +8636,70 @@ class PlaybackService : MediaLibraryService() {
     }
 
 
+    private fun buildMcpHost() = object : com.music.bitchord.mcp.McpPlaybackHost {
+        override fun getNowPlaying(): com.music.bitchord.mcp.NowPlayingSnapshot? {
+            val p = player ?: return null
+            val item = p.currentMediaItem ?: return null
+            val song = item.toSong()
+            return com.music.bitchord.mcp.NowPlayingSnapshot(
+                id = song?.videoId ?: item.mediaId,
+                title = song?.title ?: item.mediaMetadata.title?.toString().orEmpty(),
+                artist = song?.artist ?: item.mediaMetadata.artist?.toString().orEmpty(),
+                album = item.mediaMetadata.albumTitle?.toString(),
+                positionMs = p.currentPosition.coerceAtLeast(0L),
+                durationMs = p.duration.coerceAtLeast(0L),
+                isPlaying = p.isPlaying,
+            )
+        }
+
+        override fun getQueue(): List<com.music.bitchord.mcp.QueueTrackSnapshot> {
+            val p = player ?: return emptyList()
+            return (0 until p.mediaItemCount).map { idx ->
+                val item = p.getMediaItemAt(idx)
+                val song = item.toSong()
+                com.music.bitchord.mcp.QueueTrackSnapshot(
+                    id = song?.videoId ?: item.mediaId,
+                    title = song?.title ?: item.mediaMetadata.title?.toString().orEmpty(),
+                    artist = song?.artist ?: item.mediaMetadata.artist?.toString().orEmpty(),
+                    durationMs = p.duration.coerceAtLeast(0L),
+                )
+            }
+        }
+
+        override fun playbackControl(action: String, positionMs: Long?): Boolean {
+            scope.launch {
+                val p = player ?: return@launch
+                when (action.lowercase()) {
+                    "play" -> p.play()
+                    "pause" -> p.pause()
+                    "toggle" -> if (p.isPlaying) p.pause() else p.play()
+                    "next" -> p.seekToNextMediaItem()
+                    "previous" -> p.seekToPreviousMediaItem()
+                    "seek" -> positionMs?.let { p.seekTo(it.coerceAtLeast(0L)) }
+                }
+            }
+            return true
+        }
+
+        override fun setVolume(levelPercent: Int): Boolean {
+            val am = getSystemService(android.content.Context.AUDIO_SERVICE) as? android.media.AudioManager ?: return false
+            val max = am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)
+            val target = ((levelPercent.coerceIn(0, 100) / 100f) * max).toInt()
+            am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, target, 0)
+            return true
+        }
+
+        override fun searchTracks(query: String): List<com.music.bitchord.mcp.QueueTrackSnapshot> {
+            val q = query.lowercase()
+            return getQueue().filter {
+                it.title.lowercase().contains(q) || it.artist.lowercase().contains(q)
+            }
+        }
+    }
+
     override fun onDestroy() {
+        mcpServer?.stop()
+        mcpServer = null
         crossfade?.cancelAutoMixVisual()
         invalidateQueueUndo()
         queueUndoRestoreBatch = null
@@ -8734,11 +8820,16 @@ class PlaybackService : MediaLibraryService() {
 
         serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {
+            val custom = CustomLyricsStore.getParsed(currentSong.videoId)
             val localUri = currentSong.localUri
-            val embedded = localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
+            val embedded = if (custom == null) {
+                localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
+            } else {
+                null
+            }
             // The file's plain words don't end the lookup: a source may have
             // them synced, which is all a lock-screen line can follow.
-            var lines: List<LyricLine>? = embedded?.takeIf(EmbeddedLyrics::isSynced)
+            var lines: List<LyricLine>? = custom ?: embedded?.takeIf(EmbeddedLyrics::isSynced)
             if (lines == null) {
                 val found = LyricsRepository.lyrics(
                     videoId = currentSong.videoId,
@@ -8782,14 +8873,26 @@ class PlaybackService : MediaLibraryService() {
         val currentSong = exoPlayer.currentMediaItem?.toSong() ?: return
         val lines = serviceLyrics
         val pos = crossfade?.loopPositionMs() ?: exoPlayer.currentPosition
-        val subtitleText = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
+        val currentLyric = if (lines != null && lines.isNotEmpty() && AppSettings.syncedLyrics.value) {
             val idx = lines.indexOfLast { it.timeMs <= pos }
             val currentLine = lines.getOrNull(idx)
             if (currentLine != null && !currentLine.isGap && currentLine.text.isNotBlank()) {
-                "♪ ${currentLine.text}"
+                currentLine.text
             } else {
-                currentSong.artist
+                null
             }
+        } else {
+            null
+        }
+
+        if (currentLyric != lastPublishedLyric) {
+            lastPublishedLyric = currentLyric
+            MediaWidgetSnapshot.saveLyric(this, currentLyric)
+            LyricsWidget.refresh(this)
+        }
+
+        val subtitleText = if (currentLyric != null) {
+            "♪ $currentLyric"
         } else {
             currentSong.artist
         }
@@ -9473,6 +9576,16 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
+            if (!isControllerAllowed(
+                    packageName = controller.packageName,
+                    ownPackage = packageName,
+                    trusted = controller.isTrusted,
+                    automotive = session.isAutomotiveController(controller),
+                    autoCompanion = session.isAutoCompanionController(controller),
+                )
+            ) {
+                return MediaSession.ConnectionResult.reject()
+            }
             val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                 .buildUpon()
                 .add(favoriteCommand)
@@ -10892,3 +11005,32 @@ internal fun lyricsSettingChanges(
 ): Flow<List<Any>> = combine(synced, sources, order, prioritizeSyllableSync) { s, src, o, p ->
     listOf(s, src, o, p)
 }.distinctUntilChanged()
+
+/** System/companion controllers that legitimately drive the media session. */
+private val TRUSTED_CONTROLLER_PACKAGES = setOf(
+    "android",
+    "com.android.systemui",
+    "com.android.bluetooth",
+    "com.google.android.gms",
+    "com.google.android.googlequicksearchbox",
+    "com.google.android.projection.gearhead",
+    "com.google.android.wearable.app",
+)
+
+/**
+ * Only this app, its system media surfaces, and the automotive/assistant
+ * controllers may connect. A random installed app must not be able to browse
+ * the library or send transport/custom commands.
+ */
+internal fun isControllerAllowed(
+    packageName: String,
+    ownPackage: String,
+    trusted: Boolean,
+    automotive: Boolean,
+    autoCompanion: Boolean,
+): Boolean = packageName == ownPackage ||
+    trusted ||
+    automotive ||
+    autoCompanion ||
+    packageName in TRUSTED_CONTROLLER_PACKAGES
+

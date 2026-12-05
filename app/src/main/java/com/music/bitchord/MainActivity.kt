@@ -136,6 +136,7 @@ import com.music.bitchord.auth.SpotifyLoginScreen
 import com.music.bitchord.auth.WebSessionMode
 import com.music.bitchord.auth.YtMusicLoginScreen
 import com.music.bitchord.data.AppUpdateChecker
+import com.music.bitchord.data.PlaylistCsvExporter
 import com.music.bitchord.data.LocalMediaRepository
 import com.music.bitchord.data.listentogether.JamInviteLink
 import com.music.bitchord.data.listentogether.ListenTogether
@@ -667,6 +668,111 @@ private fun ConnectLaptopDialogHost(
     }
 }
 
+private data class PortraitSettingsState(
+    val showHeader: Boolean,
+    val showBackground: Boolean,
+    val opacity: Float,
+    val alignmentX: Float,
+    val model: Any?,
+)
+
+@Composable
+private fun rememberPortraitSettingsState(): PortraitSettingsState {
+    val showHeader = AppSettings.showHeaderPortrait.collectAsStateWithLifecycle().value
+    val showBackground = AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle().value
+    val opacity = AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle().value
+    val alignmentX = AppSettings.portraitAlignmentX.collectAsStateWithLifecycle().value
+    val customPath = AppSettings.customPortraitPath.collectAsStateWithLifecycle().value
+    return PortraitSettingsState(
+        showHeader = showHeader,
+        showBackground = showBackground,
+        opacity = opacity,
+        alignmentX = alignmentX,
+        model = customPath?.let { java.io.File(it) },
+    )
+}
+
+@Composable
+private fun rememberSearchRecognizer(viewModel: MainViewModel): Pair<Boolean, () -> Unit> {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isRecognizing by remember { mutableStateOf(false) }
+    val runShazam: () -> Unit = {
+        isRecognizing = true
+        Toast.makeText(context, "Listening for song…", Toast.LENGTH_SHORT).show()
+        scope.launch {
+            when (val res = com.music.bitchord.recognition.ShazamRecognizer.recordAndIdentify(context)) {
+                is com.music.bitchord.recognition.RecognitionResult.Match -> {
+                    val q = "${res.track.title} ${res.track.artist}".trim()
+                    viewModel.onQueryChange(q)
+                    viewModel.submitSearch()
+                    Toast.makeText(context, "Found: ${res.track.title} — ${res.track.artist}", Toast.LENGTH_SHORT).show()
+                }
+                is com.music.bitchord.recognition.RecognitionResult.NoMatch -> {
+                    Toast.makeText(context, "No matching song found", Toast.LENGTH_SHORT).show()
+                }
+                is com.music.bitchord.recognition.RecognitionResult.Error -> {
+                    Toast.makeText(context, res.message, Toast.LENGTH_SHORT).show()
+                }
+            }
+            isRecognizing = false
+        }
+    }
+    val micLauncher = rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) runShazam()
+        else Toast.makeText(context, "Microphone permission denied", Toast.LENGTH_SHORT).show()
+    }
+    val onRecognizeClick: () -> Unit = {
+        if (com.music.bitchord.recognition.ShazamRecognizer.hasMicPermission(context)) {
+            runShazam()
+        } else {
+            micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+        }
+    }
+    return isRecognizing to onRecognizeClick
+}
+
+@Composable
+private fun UpdateAvailableDialogHost(
+    show: Boolean,
+    viewModel: MainViewModel,
+    hazeState: HazeState,
+    onDismiss: () -> Unit,
+) {
+    if (!show) return
+    val update = viewModel.updateAvailable.collectAsStateWithLifecycle().value ?: return
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    UpdateAvailableDialog(
+        version = update.version,
+        notes = update.notes,
+        hazeState = hazeState,
+        onDismiss = onDismiss,
+        onDownload = {
+            if (update.apkUrl != null) {
+                scope.launch { AppUpdateChecker.downloadApk(context) }
+            } else {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+                onDismiss()
+            }
+        },
+        onCancelDownload = {
+            AppUpdateChecker.cancelDownload()
+        },
+        onInstall = {
+            val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
+            ready?.let { AppUpdateChecker.installApk(context, it.file) }
+        },
+        onOpenReleasePage = {
+            AppUpdateChecker.resetDownload()
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
+            onDismiss()
+        },
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BitChordApp(
@@ -839,6 +945,13 @@ private fun BitChordApp(
     var showSpotifyLogin by remember { mutableStateOf(false) }
     var discordDialog by remember { mutableStateOf<DiscordDialog?>(null) }
     var songActions by remember { mutableStateOf<Song?>(null) }
+    var editingTagPath by remember { mutableStateOf<String?>(null) }
+    editingTagPath?.let { path ->
+        com.music.bitchord.ui.components.TagEditorDialog(
+            filePath = path,
+            onDismiss = { editingTagPath = null },
+        )
+    }
     var showLyricsOffset by remember { mutableStateOf(false) }
     /**
      * Whether the track menu that is up was opened from the player.
@@ -1096,6 +1209,9 @@ private fun BitChordApp(
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
     val lyricsChecked by viewModel.lyricsChecked.collectAsStateWithLifecycle()
     val lyricsProviderStates by viewModel.lyricsProviderStates.collectAsStateWithLifecycle()
+    val hasCustomLyrics by viewModel.hasCustomLyrics.collectAsStateWithLifecycle()
+    val usingCustomLyrics by viewModel.usingCustomLyrics.collectAsStateWithLifecycle()
+    val customLyricsRaw by viewModel.customLyricsRaw.collectAsStateWithLifecycle()
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val searchSuggestions by viewModel.suggestions.collectAsStateWithLifecycle()
     val searchLoadingMore by viewModel.searchLoadingMore.collectAsStateWithLifecycle()
@@ -2363,6 +2479,30 @@ private fun BitChordApp(
      * permission arrives as forty loose tracks.
      */
     var downloadPendingFrom by remember { mutableStateOf<DownloadTarget?>(null) }
+    var csvExportPending by remember { mutableStateOf<List<Song>>(emptyList()) }
+    val csvExportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        val songs = csvExportPending
+        csvExportPending = emptyList()
+        if (uri == null || songs.isEmpty()) return@rememberLauncherForActivityResult
+        scope.launch(Dispatchers.IO) {
+            val ok = runCatching {
+                val csv = PlaylistCsvExporter.buildCsv(songs)
+                context.contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(csv.toByteArray(Charsets.UTF_8))
+                } ?: error("Cannot open output stream")
+            }.isSuccess
+            withContext(Dispatchers.Main) {
+                Toast.makeText(
+                    context,
+                    if (ok) context.getString(R.string.export_csv_success, songs.size)
+                    else context.getString(R.string.export_csv_failed),
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
     val notifyPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { /* Refusing costs the progress notification, not the download. */ }
@@ -3043,6 +3183,13 @@ private fun BitChordApp(
             lyricsSource = lyricsSource,
             lyricsProviderStates = lyricsProviderStates,
             onSelectLyricsProvider = viewModel::selectLyricsProvider,
+            hasCustomLyrics = hasCustomLyrics,
+            usingCustomLyrics = usingCustomLyrics,
+            customLyricsRaw = customLyricsRaw,
+            onSelectCustomLyrics = viewModel::selectCustomLyrics,
+            onSaveCustomLyrics = viewModel::saveCustomLyrics,
+            onDeleteCustomLyrics = viewModel::deleteCustomLyrics,
+            providerLyricsText = viewModel::providerLyricsText,
             lyricsUnavailable = lyricsChecked && lyrics.isNullOrEmpty(),
             lyricsOffsetOpen = showLyricsOffset,
             onDismissLyricsOffset = { showLyricsOffset = false },
@@ -3129,6 +3276,40 @@ private fun BitChordApp(
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                val globalPortrait = rememberPortraitSettingsState()
+                val bgFadeEnabled = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
+                val bgBrightness = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
+                if (globalPortrait.showBackground && globalPortrait.model != null) {
+                    val brightMatrix = androidx.compose.ui.graphics.ColorMatrix().apply {
+                        setToScale(bgBrightness, bgBrightness, bgBrightness, 1f)
+                    }
+                    coil3.compose.AsyncImage(
+                        model = globalPortrait.model,
+                        contentDescription = null,
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        alignment = androidx.compose.ui.BiasAlignment(
+                            (globalPortrait.alignmentX * 2f - 1f).coerceIn(-1f, 1f),
+                            -0.2f,
+                        ),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(brightMatrix),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer { alpha = globalPortrait.opacity.coerceIn(0.05f, 1.0f) },
+                    )
+                    if (bgFadeEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                        1f to MaterialTheme.colorScheme.background,
+                                    ),
+                                ),
+                        )
+                    }
+                }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
                     targetState = when {
@@ -3681,13 +3862,20 @@ private fun BitChordApp(
                                 },
                             )
                         } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
-                            TAB_HOME -> HomeScreen(
-                                state = visibleHomeState,
-                                listState = homeListState,
-                                currentSong = player.song,
-                                isPlaying = player.isPlaying,
-                                title = stringResource(R.string.listen_now),
-                                signedIn = signedIn,
+                            TAB_HOME -> {
+                                val portrait = rememberPortraitSettingsState()
+                                HomeScreen(
+                                    state = visibleHomeState,
+                                    listState = homeListState,
+                                    currentSong = player.song,
+                                    isPlaying = player.isPlaying,
+                                    title = stringResource(R.string.listen_now),
+                                    signedIn = signedIn,
+                                    showHeaderPortrait = portrait.showHeader,
+                                    showBackgroundPortrait = false,
+                                    backgroundPortraitOpacity = portrait.opacity,
+                                    portraitAlignmentX = portrait.alignmentX,
+                                    portraitModel = portrait.model,
                                 onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                 onItemClick = { item, shelfTitle ->
                                     val song = shelfSong(item)
@@ -3741,6 +3929,7 @@ private fun BitChordApp(
                                     }
                                 },
                             )
+                            }
                             TAB_EXPLORE -> selectedMoodGenre?.let { category ->
                                 MoodGenrePlaylistsScreen(
                                     title = category.title,
@@ -3784,7 +3973,9 @@ private fun BitChordApp(
                                 pullState = explorePull,
                                 contentPadding = listPadding,
                             )
-                            TAB_SEARCH -> SearchScreen(
+                            TAB_SEARCH -> {
+                                val (isRecognizing, onRecognizeClick) = rememberSearchRecognizer(viewModel)
+                                SearchScreen(
                                 query = query,
                                 onQueryChange = viewModel::onQueryChange,
                                 filter = filter,
@@ -3966,7 +4157,10 @@ private fun BitChordApp(
                                         },
                                     )
                                 },
+                                onRecognizeClick = onRecognizeClick,
+                                isRecognizing = isRecognizing,
                             )
+                            }
                             TAB_RADIO -> MixesScreen(
                                 title = radioLabel,
                                 state = mixesState,
@@ -4992,6 +5186,12 @@ private fun BitChordApp(
                 } else {
                     null
                 },
+                onEditTags = song.localPath?.let { path ->
+                    {
+                        songActions = null
+                        editingTagPath = path
+                    }
+                },
                 onLyricsOffset = if (fromPlayer && !fromQueue) {
                     {
                         songActions = null
@@ -5612,7 +5812,7 @@ private fun BitChordApp(
                 // account. Left off an artist card (Share there is a
                 // channel link, not a release, and nobody asked for it)
                 // and off anything with no real browse id behind it.
-                onShare = target.browseId
+                    onShare = target.browseId
                     ?.takeIf { remote && (target.type == BrowseType.ALBUM || target.type == BrowseType.PLAYLIST) }
                     ?.let { id ->
                         {
@@ -5629,6 +5829,12 @@ private fun BitChordApp(
                             browseActions = null
                         }
                     },
+                onExportCsv = act { songs ->
+                    if (songs.isNotEmpty()) {
+                        csvExportPending = songs
+                        csvExportLauncher.launch(PlaylistCsvExporter.sanitizeFileName(target.title))
+                    }
+                }.takeIf { target.type == BrowseType.PLAYLIST || target.type == BrowseType.ALBUM || target.songs.isNotEmpty() },
                 isPinned = pinnableId != null && pinnableId in pinnedPlaylists,
                 onTogglePin = pinnableId?.let { id ->
                     {
@@ -5886,39 +6092,12 @@ private fun BitChordApp(
         }
 
         // ---- Update available (once per launch; held until the welcome is done) ----
-        if (showUpdateDialog && onboardingComplete) {
-            updateNotice?.let { update ->
-                UpdateAvailableDialog(
-                    version = update.version,
-                    notes = update.notes,
-                    hazeState = hazeState,
-                    // A download in progress keeps running behind the closed
-                    // sheet — only the sheet itself goes away. The top bar's
-                    // update icon reopens it onto whatever state it reached.
-                    onDismiss = { showUpdateDialog = false },
-                    onDownload = {
-                        if (update.apkUrl != null) {
-                            scope.launch { AppUpdateChecker.downloadApk(context) }
-                        } else {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                            showUpdateDialog = false
-                        }
-                    },
-                    onCancelDownload = {
-                        AppUpdateChecker.cancelDownload()
-                    },
-                    onInstall = {
-                        val ready = AppUpdateChecker.download.value as? AppUpdateChecker.DownloadState.Ready
-                        ready?.let { AppUpdateChecker.installApk(context, it.file) }
-                    },
-                    onOpenReleasePage = {
-                        AppUpdateChecker.resetDownload()
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(update.releaseUrl)))
-                        showUpdateDialog = false
-                    },
-                )
-            }
-        }
+        UpdateAvailableDialogHost(
+            show = showUpdateDialog && onboardingComplete,
+            viewModel = viewModel,
+            hazeState = hazeState,
+            onDismiss = { showUpdateDialog = false },
+        )
 
         if (showLyricsSources) {
             BackHandler { showLyricsSources = false }

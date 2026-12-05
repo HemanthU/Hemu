@@ -3,6 +3,7 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- Tells Wi-Fi from mobile data, so the matching quality ceiling applies. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
@@ -737,6 +738,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_media_pill" />
+        </receiver>
+
+        <!-- The Synced Lyrics widget: real-time synchronized lyrics with playback controls. -->
+        <receiver
+            android:name=".widget.LyricsWidget"
+            android:exported="false"
+            android:label="@string/widget_lyrics_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_lyrics" />
         </receiver>
 
         <!-- Quick Settings tile: play or pause the last queue. See PlaybackTile. -->

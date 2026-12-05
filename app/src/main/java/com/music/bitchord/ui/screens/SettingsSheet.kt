@@ -299,6 +299,7 @@ fun SettingsScreen(
     val hideVolumeBar by AppSettings.hideVolumeBar.collectAsStateWithLifecycle()
     val hideStatusBarInPlayer by AppSettings.hideStatusBarInPlayer.collectAsStateWithLifecycle()
     val hideSongStatus by AppSettings.hideSongStatus.collectAsStateWithLifecycle()
+    val hidePlayerHandle by AppSettings.hidePlayerHandle.collectAsStateWithLifecycle()
     val showQueueHistory by AppSettings.showQueueHistory.collectAsStateWithLifecycle()
     val swipeToPlayNext by AppSettings.swipeToPlayNext.collectAsStateWithLifecycle()
     val dontRepeatSuggestions by AppSettings.dontRepeatSuggestions.collectAsStateWithLifecycle()
@@ -660,7 +661,7 @@ fun SettingsScreen(
                     title = exportDownloadsTitle,
                     checked = exportDownloads,
                     onCheckedChange = AppSettings::setExportDownloads,
-                    subtitle = "Music/BitChord".takeIf { exportDownloads },
+                    subtitle = "Music/Hemu".takeIf { exportDownloads },
                 )
             }
             val syncPlaylistsTitle = stringResource(R.string.sync_downloaded_playlists)
@@ -787,6 +788,22 @@ fun SettingsScreen(
                         onCheckedChange = AppSettings::setConvertForLimitedDac,
                     )
                 }
+            }
+            val hideSystemVolumePanel by AppSettings.hideSystemVolumePanelInPlayer.collectAsStateWithLifecycle()
+            val hideSystemVolumeTitle = stringResource(R.string.hide_system_volume_panel)
+            row(hideSystemVolumeTitle, "volume", "system", "panel", "hud", "slider", "player") {
+                SettingsRow(
+                    icon = SfIcons.VolumeUp,
+                    title = hideSystemVolumeTitle,
+                    subtitle = stringResource(R.string.hide_system_volume_panel_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = hideSystemVolumePanel,
+                            onCheckedChange = AppSettings::setHideSystemVolumePanelInPlayer,
+                        )
+                    },
+                    onClick = { AppSettings.setHideSystemVolumePanelInPlayer(!hideSystemVolumePanel) },
+                )
             }
             val loudnessTitle = stringResource(R.string.loudness_normalization)
             row(loudnessTitle, "loudness", "volume", "normalize", "replaygain", "lufs") {
@@ -1125,6 +1142,39 @@ fun SettingsScreen(
                     },
                     onClick = { AppSettings.setSquareVideoThumbnails(!squareVideoThumbnails) },
                 )
+            }
+        }
+
+        val showHeaderPortrait by AppSettings.showHeaderPortrait.collectAsStateWithLifecycle()
+        val showBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
+        val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
+        val bgFadeEnabled by AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle()
+        val bgBrightness by AppSettings.backgroundBrightness.collectAsStateWithLifecycle()
+        val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
+        val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
+        val settingsContext = LocalContext.current
+        val settingsScope = rememberCoroutineScope()
+        val portraitPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val dest = java.io.File(settingsContext.filesDir, "custom_portrait_${System.currentTimeMillis()}.jpg")
+                    runCatching {
+                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }.onSuccess {
+                        AppSettings.setCustomPortraitPath(dest.absolutePath)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Portrait photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Could not load selected image", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
             }
         }
 
@@ -1471,6 +1521,116 @@ fun SettingsScreen(
                         },
                         trailing = { Chevron() },
                         onClick = onTranslationLanguage,
+                    )
+                }
+            }
+            row("Show header portrait [Beta]", "portrait", "photo", "header", "beta") {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = "Show header portrait [Beta]",
+                    subtitle = "Display rounded photo beside the Home title",
+                    trailing = {
+                        IosSwitch(
+                            checked = showHeaderPortrait,
+                            onCheckedChange = AppSettings::setShowHeaderPortrait,
+                        )
+                    },
+                    onClick = { AppSettings.setShowHeaderPortrait(!showHeaderPortrait) },
+                )
+            }
+            row("Show background photo", "portrait", "background", "faded", "appearance") {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = "Show background photo",
+                    subtitle = "Subtle faded photo behind all screens",
+                    trailing = {
+                        IosSwitch(
+                            checked = showBackgroundPortrait,
+                            onCheckedChange = AppSettings::setShowBackgroundPortrait,
+                        )
+                    },
+                    onClick = { AppSettings.setShowBackgroundPortrait(!showBackgroundPortrait) },
+                )
+            }
+            row("Background opacity", "opacity", "fade", "background", "appearance") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Background opacity", style = MaterialTheme.typography.bodyLarge)
+                        Text("${(bgPortraitOpacity * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Slider(
+                        value = bgPortraitOpacity,
+                        onValueChange = AppSettings::setBackgroundPortraitOpacity,
+                        valueRange = 0.05f..1.0f,
+                    )
+                }
+            }
+            row("Background fade layer", "fade", "scrim", "gradient", "background", "appearance") {
+                SettingsRow(
+                    icon = SfIcons.Appearance,
+                    title = "Background fade layer",
+                    subtitle = "Darken the background photo for text readability",
+                    trailing = {
+                        IosSwitch(
+                            checked = bgFadeEnabled,
+                            onCheckedChange = AppSettings::setBackgroundFadeEnabled,
+                        )
+                    },
+                    onClick = { AppSettings.setBackgroundFadeEnabled(!bgFadeEnabled) },
+                )
+            }
+            row("Background brightness", "brightness", "light", "dark", "background", "appearance") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Background brightness", style = MaterialTheme.typography.bodyLarge)
+                        Text("${(bgBrightness * 100).toInt()}%", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    Slider(
+                        value = bgBrightness,
+                        onValueChange = AppSettings::setBackgroundBrightness,
+                        valueRange = 0.3f..1.5f,
+                    )
+                }
+            }
+            row("Photo horizontal position", "align", "left", "right", "crop", "position", "appearance") {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text("Horizontal position", style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            when {
+                                portraitAlignX < 0.35f -> "Left (${(portraitAlignX * 100).toInt()}%)"
+                                portraitAlignX > 0.65f -> "Right (${(portraitAlignX * 100).toInt()}%)"
+                                else -> "Center (${(portraitAlignX * 100).toInt()}%)"
+                            },
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Slider(
+                        value = portraitAlignX,
+                        onValueChange = AppSettings::setPortraitAlignmentX,
+                        valueRange = 0f..1f,
+                    )
+                }
+            }
+            row("Upload custom photo", "upload", "photo", "image", "gallery", "appearance", divided = customPortraitPath != null) {
+                SettingsRow(
+                    icon = SfIcons.Add,
+                    title = if (customPortraitPath != null) "Change background photo" else "Upload background photo",
+                    subtitle = if (customPortraitPath != null) "Tap to pick a new photo" else "Pick any photo from your gallery",
+                    onClick = { portraitPicker.launch("image/*") },
+                )
+            }
+            if (customPortraitPath != null) {
+                row("Clear custom photo", "reset", "default", "photo", "appearance", divided = false) {
+                    SettingsRow(
+                        icon = SfIcons.DeleteSweep,
+                        title = "Clear background photo",
+                        subtitle = "Remove uploaded photo",
+                        onClick = {
+                            AppSettings.setCustomPortraitPath(null)
+                            android.widget.Toast.makeText(settingsContext, "Cleared background photo", android.widget.Toast.LENGTH_SHORT).show()
+                        },
                     )
                 }
             }
@@ -1829,6 +1989,21 @@ fun SettingsScreen(
                     onClick = { AppSettings.setHideSongStatus(!hideSongStatus) },
                 )
             }
+            val hidePlayerHandleTitle = stringResource(R.string.hide_player_handle)
+            row(hidePlayerHandleTitle, "player", "handle", "drag", "bar") {
+                SettingsRow(
+                    icon = SfIcons.VisibilityOff,
+                    title = hidePlayerHandleTitle,
+                    subtitle = stringResource(R.string.hide_player_handle_subtitle),
+                    trailing = {
+                        IosSwitch(
+                            checked = hidePlayerHandle,
+                            onCheckedChange = AppSettings::setHidePlayerHandle,
+                        )
+                    },
+                    onClick = { AppSettings.setHidePlayerHandle(!hidePlayerHandle) },
+                )
+            }
             val smartAlignmentTitle = stringResource(R.string.smart_version_alignment)
             row(smartAlignmentTitle, "alignment", "sync", "waveform", "video", "audio", "skit", "intro") {
                 SettingsRow(
@@ -1951,6 +2126,62 @@ fun SettingsScreen(
             }
         }
 
+        var showMediaServers by remember { mutableStateOf(false) }
+        var checkingUpdate by remember { mutableStateOf(false) }
+        val mcpEnabled by AppSettings.mcpServerEnabled.collectAsStateWithLifecycle()
+
+        if (showMediaServers) {
+            com.music.bitchord.ui.components.MediaServerManagerDialog(onDismiss = { showMediaServers = false })
+        }
+
+        SearchableSettingsGroup(search, header = "Servers, MCP & Updates") {
+            row("Navidrome & Jellyfin Servers", "navidrome", "jellyfin", "subsonic", "server", "self-hosted") {
+                SettingsRow(
+                    icon = SfIcons.Storage,
+                    title = "Navidrome & Jellyfin Servers",
+                    subtitle = "Connect self-hosted OpenSubsonic or Jellyfin libraries",
+                    onClick = { showMediaServers = true },
+                )
+            }
+            row("MCP Server", "mcp", "ai", "agent", "local", "http", "control") {
+                SettingsRow(
+                    icon = SfIcons.Tune,
+                    title = "MCP Server (127.0.0.1:47821)",
+                    subtitle = "Allow local AI clients to inspect & control playback",
+                    trailing = {
+                        IosSwitch(
+                            checked = mcpEnabled,
+                            onCheckedChange = AppSettings::setMcpServerEnabled,
+                        )
+                    },
+                    onClick = { AppSettings.setMcpServerEnabled(!mcpEnabled) },
+                )
+            }
+            row("Check for updates", "update", "version", "release", "download", divided = false) {
+                SettingsRow(
+                    icon = SfIcons.Download,
+                    title = if (checkingUpdate) "Checking for updates…" else "Check for updates",
+                    subtitle = "Current version: v${com.music.bitchord.BuildConfig.VERSION_NAME}",
+                    onClick = {
+                        if (!checkingUpdate) {
+                            checkingUpdate = true
+                            settingsScope.launch {
+                                com.music.bitchord.data.AppUpdateChecker.check()
+                                checkingUpdate = false
+                                if (com.music.bitchord.data.AppUpdateChecker.available.value == null) {
+                                    android.widget.Toast.makeText(
+                                        settingsContext,
+                                        "You're up to date (v${com.music.bitchord.BuildConfig.VERSION_NAME})",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            }
+                        }
+                    },
+                )
+            }
+        }
+
         // Read after every group above has had its turn at the query, which is
         // what makes this an accurate "nothing here" rather than a guess.
         if (searching && !search.anyMatch) {
@@ -1969,7 +2200,7 @@ fun SettingsScreen(
                         textDecoration = TextDecoration.Underline,
                     ),
                 )
-                withLink(LinkAnnotation.Url("https://github.com/HemanthU/BitChord", linkStyles)) {
+                withLink(LinkAnnotation.Url("https://github.com/HemanthU/Hemu", linkStyles)) {
                     append("GitHub")
                 }
                 append("  ")

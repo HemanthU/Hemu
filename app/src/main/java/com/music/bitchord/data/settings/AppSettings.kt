@@ -295,6 +295,15 @@ object AppSettings {
     private val _autoMixArtwork = MutableStateFlow(AutoMixArtworkPreferences())
     val autoMixArtwork = _autoMixArtwork.asStateFlow()
     val sleepTimerFadeOut = MutableStateFlow(true)
+    val hideSystemVolumePanelInPlayer = MutableStateFlow(true)
+    val mcpServerEnabled = MutableStateFlow(false)
+    val showHeaderPortrait = MutableStateFlow(false)
+    val showBackgroundPortrait = MutableStateFlow(false)
+    val backgroundPortraitOpacity = MutableStateFlow(0.16f)
+    val backgroundFadeEnabled = MutableStateFlow(false)
+    val backgroundBrightness = MutableStateFlow(1.0f)
+    val portraitAlignmentX = MutableStateFlow(0.5f)
+    val customPortraitPath = MutableStateFlow<String?>(null)
 
     /** The CPU budget used by Beat This! and vocal analysis for Automix. */
     val automixPerformanceMode = MutableStateFlow(AutomixPerformanceMode.BALANCED)
@@ -494,6 +503,9 @@ object AppSettings {
 
     /** Hides the "Playing from" / "Played by" caption at the top of the main player. */
     val hideSongStatus = MutableStateFlow(false)
+
+    /** Hides the pull-down drag handle bar at the top of the main player. */
+    val hidePlayerHandle = MutableStateFlow(false)
 
     /** Hides the lyrics preview strip on the main and mini player screens. */
     val hideLyricsPreview = MutableStateFlow(false)
@@ -1063,6 +1075,15 @@ object AppSettings {
             miniPlayerTransition = prefs.getBoolean(KEY_AUTOMIX_MINI_ART_TRANSITION, false),
         )
         sleepTimerFadeOut.value = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT, true)
+        hideSystemVolumePanelInPlayer.value = prefs.getBoolean(KEY_HIDE_SYSTEM_VOLUME_PANEL_IN_PLAYER, true)
+        mcpServerEnabled.value = prefs.getBoolean(KEY_MCP_SERVER_ENABLED, false)
+        showHeaderPortrait.value = prefs.getBoolean(KEY_SHOW_HEADER_PORTRAIT, false)
+        showBackgroundPortrait.value = prefs.getBoolean(KEY_SHOW_BACKGROUND_PORTRAIT, false)
+        backgroundPortraitOpacity.value = prefs.getFloat(KEY_BACKGROUND_PORTRAIT_OPACITY, 0.16f).coerceIn(0.05f, 1.0f)
+        backgroundFadeEnabled.value = prefs.getBoolean(KEY_BACKGROUND_FADE_ENABLED, false)
+        backgroundBrightness.value = prefs.getFloat(KEY_BACKGROUND_BRIGHTNESS, 1.0f).coerceIn(0.3f, 1.5f)
+        portraitAlignmentX.value = prefs.getFloat(KEY_PORTRAIT_ALIGNMENT_X, 0.5f).coerceIn(0f, 1f)
+        customPortraitPath.value = prefs.getString(KEY_CUSTOM_PORTRAIT_PATH, null)
         automixPerformanceMode.value = runCatching {
             AutomixPerformanceMode.valueOf(
                 prefs.getString(KEY_AUTOMIX_PERFORMANCE_MODE, null) ?: AutomixPerformanceMode.BALANCED.name,
@@ -1120,6 +1141,7 @@ object AppSettings {
         hideVolumeBar.value = prefs.getBoolean(KEY_HIDE_VOLUME_BAR, false)
         hideStatusBarInPlayer.value = prefs.getBoolean(KEY_HIDE_STATUS_BAR_IN_PLAYER, false)
         hideSongStatus.value = prefs.getBoolean(KEY_HIDE_SONG_STATUS, false)
+        hidePlayerHandle.value = prefs.getBoolean(KEY_HIDE_PLAYER_HANDLE, false)
         hideLyricsPreview.value = prefs.getBoolean(KEY_HIDE_LYRICS_PREVIEW, false)
         lyricsCardLogo.value = prefs.getBoolean(KEY_LYRICS_CARD_LOGO, true)
         showQueueHistory.value = prefs.getBoolean(KEY_SHOW_QUEUE_HISTORY, false)
@@ -1429,6 +1451,54 @@ object AppSettings {
         prefs.edit().putBoolean(KEY_SLEEP_TIMER_FADE_OUT, value).apply()
     }
 
+    fun setHideSystemVolumePanelInPlayer(value: Boolean) {
+        hideSystemVolumePanelInPlayer.value = value
+        prefs.edit().putBoolean(KEY_HIDE_SYSTEM_VOLUME_PANEL_IN_PLAYER, value).apply()
+    }
+
+    fun setMcpServerEnabled(value: Boolean) {
+        mcpServerEnabled.value = value
+        prefs.edit().putBoolean(KEY_MCP_SERVER_ENABLED, value).apply()
+    }
+
+    fun setShowHeaderPortrait(value: Boolean) {
+        showHeaderPortrait.value = value
+        prefs.edit().putBoolean(KEY_SHOW_HEADER_PORTRAIT, value).apply()
+    }
+
+    fun setShowBackgroundPortrait(value: Boolean) {
+        showBackgroundPortrait.value = value
+        prefs.edit().putBoolean(KEY_SHOW_BACKGROUND_PORTRAIT, value).apply()
+    }
+
+    fun setBackgroundPortraitOpacity(value: Float) {
+        val clamped = value.coerceIn(0.05f, 1.0f)
+        backgroundPortraitOpacity.value = clamped
+        prefs.edit().putFloat(KEY_BACKGROUND_PORTRAIT_OPACITY, clamped).apply()
+    }
+
+    fun setBackgroundFadeEnabled(value: Boolean) {
+        backgroundFadeEnabled.value = value
+        prefs.edit().putBoolean(KEY_BACKGROUND_FADE_ENABLED, value).apply()
+    }
+
+    fun setBackgroundBrightness(value: Float) {
+        val clamped = value.coerceIn(0.3f, 1.5f)
+        backgroundBrightness.value = clamped
+        prefs.edit().putFloat(KEY_BACKGROUND_BRIGHTNESS, clamped).apply()
+    }
+
+    fun setPortraitAlignmentX(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        portraitAlignmentX.value = clamped
+        prefs.edit().putFloat(KEY_PORTRAIT_ALIGNMENT_X, clamped).apply()
+    }
+
+    fun setCustomPortraitPath(path: String?) {
+        customPortraitPath.value = path
+        prefs.edit().putString(KEY_CUSTOM_PORTRAIT_PATH, path).apply()
+    }
+
     fun setAutomixPerformanceMode(value: AutomixPerformanceMode) {
         automixPerformanceMode.value = value
         prefs.edit().putString(KEY_AUTOMIX_PERFORMANCE_MODE, value.name).apply()
@@ -1586,6 +1656,11 @@ object AppSettings {
     fun setHideSongStatus(value: Boolean) {
         hideSongStatus.value = value
         prefs.edit().putBoolean(KEY_HIDE_SONG_STATUS, value).apply()
+    }
+
+    fun setHidePlayerHandle(value: Boolean) {
+        hidePlayerHandle.value = value
+        prefs.edit().putBoolean(KEY_HIDE_PLAYER_HANDLE, value).apply()
     }
 
     fun setHideLyricsPreview(value: Boolean) {
@@ -2428,6 +2503,15 @@ object AppSettings {
     private const val KEY_AUTOMIX_ART_TRANSITION = "automix_art_transition"
     private const val KEY_AUTOMIX_MINI_ART_TRANSITION = "automix_mini_art_transition"
     private const val KEY_SLEEP_TIMER_FADE_OUT = "sleep_timer_fade_out"
+    private const val KEY_HIDE_SYSTEM_VOLUME_PANEL_IN_PLAYER = "hide_system_volume_panel_in_player"
+    private const val KEY_MCP_SERVER_ENABLED = "mcp_server_enabled"
+    private const val KEY_SHOW_HEADER_PORTRAIT = "show_header_portrait"
+    private const val KEY_SHOW_BACKGROUND_PORTRAIT = "show_background_portrait"
+    private const val KEY_BACKGROUND_PORTRAIT_OPACITY = "background_portrait_opacity"
+    private const val KEY_BACKGROUND_FADE_ENABLED = "background_fade_enabled"
+    private const val KEY_BACKGROUND_BRIGHTNESS = "background_brightness"
+    private const val KEY_PORTRAIT_ALIGNMENT_X = "portrait_alignment_x"
+    private const val KEY_CUSTOM_PORTRAIT_PATH = "custom_portrait_path"
     private const val KEY_AUTOMIX_PERFORMANCE_MODE = "automix_performance_mode"
     private const val KEY_SKIP_SILENCE = "skip_silence"
     private const val KEY_OUTPUT_PCM_MODE = "output_pcm_mode"
@@ -2466,6 +2550,7 @@ object AppSettings {
     private const val KEY_HIDE_VOLUME_BAR = "hide_volume_bar"
     private const val KEY_HIDE_STATUS_BAR_IN_PLAYER = "hide_status_bar_in_player"
     private const val KEY_HIDE_SONG_STATUS = "hide_song_status"
+    private const val KEY_HIDE_PLAYER_HANDLE = "hide_player_handle"
     private const val KEY_HIDE_LYRICS_PREVIEW = "hide_lyrics_preview"
     private const val KEY_LYRICS_CARD_LOGO = "lyrics_card_logo"
     private const val KEY_SHOW_QUEUE_HISTORY = "show_queue_history"

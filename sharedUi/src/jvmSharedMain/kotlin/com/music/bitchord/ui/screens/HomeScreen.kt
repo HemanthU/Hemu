@@ -13,6 +13,7 @@ import org.jetbrains.compose.resources.stringResource
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import com.music.bitchord.ui.components.longPressMenuClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,9 +50,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,6 +161,11 @@ fun HomeScreen(
     artworkMotion: Boolean = true,
     /** The Replay year story's button beside the wordmark, or null for none. See [ReplayYearButton]. */
     replayYear: ReplayYearBadge? = null,
+    showHeaderPortrait: Boolean = false,
+    showBackgroundPortrait: Boolean = false,
+    backgroundPortraitOpacity: Float = 0.16f,
+    portraitAlignmentX: Float = 0.5f,
+    portraitModel: Any? = null,
 ) {
     // Top Picks' pictures and motion wait for the feed — see LocalArtworkImages.
     val feedReady = state !is UiState.Loading
@@ -168,29 +177,52 @@ fun HomeScreen(
     // LocalArtworkScrolling for why that is asked rather than provided.
     PausedWhileScrolling(listState) {
 
-    PullToRefresh(
-        refreshing = refreshing,
-        onRefresh = onRefresh,
-        state = pullState,
-        modifier = modifier,
-    ) {
-        LazyColumn(
-            state = listState,
+    Box(modifier = modifier.fillMaxSize()) {
+        if (showBackgroundPortrait && portraitModel != null) {
+            AsyncImage(
+                model = portraitModel,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = BiasAlignment((portraitAlignmentX * 2f - 1f).coerceIn(-1f, 1f), -0.2f),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer { alpha = backgroundPortraitOpacity.coerceIn(0.05f, 0.45f) },
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                            1f to MaterialTheme.colorScheme.background,
+                        ),
+                    ),
+            )
+        }
+        PullToRefresh(
+            refreshing = refreshing,
+            onRefresh = onRefresh,
+            state = pullState,
             modifier = Modifier.fillMaxSize(),
-            // The heading sits higher than the other tabs' first row: pull the
-            // whole feed up by [HOME_TITLE_LIFT] with it.
-            contentPadding = if (title != null) {
-                PaddingValues(
-                    top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
-                    bottom = contentPadding.calculateBottomPadding(),
-                )
-            } else {
-                contentPadding
-            },
         ) {
-            if (title != null) {
-                item { HomeTitle(title, replayYear) }
-            }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                // The heading sits higher than the other tabs' first row: pull the
+                // whole feed up by [HOME_TITLE_LIFT] with it.
+                contentPadding = if (title != null) {
+                    PaddingValues(
+                        top = (contentPadding.calculateTopPadding() - HOME_TITLE_LIFT).coerceAtLeast(0.dp),
+                        bottom = contentPadding.calculateBottomPadding(),
+                    )
+                } else {
+                    contentPadding
+                },
+            ) {
+                if (title != null) {
+                    item { HomeTitle(title, replayYear, showHeaderPortrait, portraitAlignmentX, portraitModel) }
+                }
             if (!signedIn && onSignIn != null) {
                 item {
                     // Read in this item, so a scroll starting or ending
@@ -262,6 +294,7 @@ fun HomeScreen(
                     }
                 }
             }
+        }
         }
     }
 
@@ -485,6 +518,9 @@ fun CompactTrackRow(
 private fun HomeTitle(
     title: String,
     replayYear: ReplayYearBadge? = null,
+    showHeaderPortrait: Boolean = false,
+    portraitAlignmentX: Float = 0.5f,
+    portraitModel: Any? = null,
     modifier: Modifier = Modifier,
 ) {
     val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
@@ -505,6 +541,19 @@ private fun HomeTitle(
                 contentDescription = "Hemu",
                 modifier = Modifier.size(width = 110.dp, height = 38.dp),
             )
+            if (showHeaderPortrait && portraitModel != null) {
+                Spacer(Modifier.width(12.dp))
+                AsyncImage(
+                    model = portraitModel,
+                    contentDescription = "Portrait",
+                    contentScale = ContentScale.Crop,
+                    alignment = BiasAlignment((portraitAlignmentX * 2f - 1f).coerceIn(-1f, 1f), -0.35f),
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(12.dp)),
+                )
+            }
             if (replayYear != null) {
                 Spacer(Modifier.width(14.dp))
                 ReplayYearButton(replayYear, height = 26.dp)
