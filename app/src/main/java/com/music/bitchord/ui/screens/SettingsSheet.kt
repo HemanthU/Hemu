@@ -1149,6 +1149,39 @@ fun SettingsScreen(
             }
         }
 
+        val showHeaderPortrait by AppSettings.showHeaderPortrait.collectAsStateWithLifecycle()
+        val showBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
+        val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
+        val bgFadeEnabled by AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle()
+        val bgBrightness by AppSettings.backgroundBrightness.collectAsStateWithLifecycle()
+        val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
+        val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
+        val settingsContext = LocalContext.current
+        val settingsScope = rememberCoroutineScope()
+        val portraitPicker = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
+        ) { uri ->
+            if (uri != null) {
+                settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                    val dest = java.io.File(settingsContext.filesDir, "custom_portrait_${System.currentTimeMillis()}.jpg")
+                    runCatching {
+                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
+                            dest.outputStream().use { output -> input.copyTo(output) }
+                        }
+                    }.onSuccess {
+                        AppSettings.setCustomPortraitPath(dest.absolutePath)
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Portrait photo updated", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }.onFailure {
+                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            android.widget.Toast.makeText(settingsContext, "Could not load selected image", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }
+        }
+
         if (shows(SettingsCategory.APPEARANCE)) SearchableSettingsGroup(search, header = stringResource(R.string.appearance)) {
             val themeTitle = stringResource(R.string.theme)
             row(themeTitle, "dark mode", "light mode") {
@@ -2100,38 +2133,6 @@ fun SettingsScreen(
         var showMediaServers by remember { mutableStateOf(false) }
         var checkingUpdate by remember { mutableStateOf(false) }
         val mcpEnabled by AppSettings.mcpServerEnabled.collectAsStateWithLifecycle()
-        val showHeaderPortrait by AppSettings.showHeaderPortrait.collectAsStateWithLifecycle()
-        val showBackgroundPortrait by AppSettings.showBackgroundPortrait.collectAsStateWithLifecycle()
-        val bgPortraitOpacity by AppSettings.backgroundPortraitOpacity.collectAsStateWithLifecycle()
-        val bgFadeEnabled by AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle()
-        val bgBrightness by AppSettings.backgroundBrightness.collectAsStateWithLifecycle()
-        val portraitAlignX by AppSettings.portraitAlignmentX.collectAsStateWithLifecycle()
-        val customPortraitPath by AppSettings.customPortraitPath.collectAsStateWithLifecycle()
-        val settingsContext = LocalContext.current
-        val settingsScope = rememberCoroutineScope()
-        val portraitPicker = androidx.activity.compose.rememberLauncherForActivityResult(
-            androidx.activity.result.contract.ActivityResultContracts.GetContent(),
-        ) { uri ->
-            if (uri != null) {
-                settingsScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    val dest = java.io.File(settingsContext.filesDir, "custom_portrait_${System.currentTimeMillis()}.jpg")
-                    runCatching {
-                        settingsContext.contentResolver.openInputStream(uri)?.use { input ->
-                            dest.outputStream().use { output -> input.copyTo(output) }
-                        }
-                    }.onSuccess {
-                        AppSettings.setCustomPortraitPath(dest.absolutePath)
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            android.widget.Toast.makeText(settingsContext, "Portrait photo updated", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }.onFailure {
-                        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            android.widget.Toast.makeText(settingsContext, "Could not load selected image", android.widget.Toast.LENGTH_SHORT).show()
-                        }
-                    }
-                }
-            }
-        }
 
         if (showMediaServers) {
             com.music.bitchord.ui.components.MediaServerManagerDialog(onDismiss = { showMediaServers = false })
