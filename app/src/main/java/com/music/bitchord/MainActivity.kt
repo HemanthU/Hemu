@@ -3276,11 +3276,42 @@ private fun BitChordApp(
         // Everything a page's menu floats over, and so what [pageBackdrop]
         // takes its still of; the menus themselves are drawn outside it. On the
         // window's background, which the pages don't paint: see `paintBackdrop`.
+        val isWebLandscapeLayout = windowWidth > windowHeight && windowWidth >= 600.dp && windowHeight >= 480.dp
+        val onTabSelected: (Int) -> Unit = { index ->
+            navigator.clear()
+            viewModel.closeMoodGenre()
+            selectedTab = index
+
+            // Every search tab tap resets the field, focuses it, and opens
+            // the keyboard through SearchScreen's focus request.
+            if (index == TAB_SEARCH) {
+                viewModel.onQueryChange("")
+                searchFocusRequested = true
+            }
+        }
+
+        Column(Modifier.fillMaxSize()) {
         Row(
             Modifier
-                .fillMaxSize()
+                .weight(1f)
+                .fillMaxWidth()
                 .snapshotBackdropSource(pageBackdrop, floor = MaterialTheme.colorScheme.background),
         ) {
+            if (isWebLandscapeLayout) {
+                com.music.bitchord.ui.components.WebLandscapeSidebar(
+                    tabs = tabs,
+                    selectedIndex = selectedTab,
+                    inSettings = route == AppRoute.Settings,
+                    inDownloads = route == AppRoute.Downloads,
+                    onTabSelected = onTabSelected,
+                    onOpenDownloads = {
+                        if (route != AppRoute.Downloads) navigator.push(AppRoute.Downloads)
+                    },
+                    onOpenSettings = {
+                        if (route != AppRoute.Settings) navigator.push(AppRoute.Settings)
+                    },
+                )
+            }
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].
@@ -4626,38 +4657,26 @@ private fun BitChordApp(
                     },
                 )
 
-                // Drawn before the bars so their own glass reads on top of it.
-                BottomFadeScrim(
-                    withMiniPlayer = player.song != null,
-                    // Not the wash: by the foot of the screen the page has finished
-                    // easing out of it and into this, so this is what is actually
-                    // under the tab bar.
-                    pageColor = chromePageColor,
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
+                if (!isWebLandscapeLayout) {
+                    // Drawn before the bars so their own glass reads on top of it.
+                    BottomFadeScrim(
+                        withMiniPlayer = player.song != null,
+                        // Not the wash: by the foot of the screen the page has finished
+                        // easing out of it and into this, so this is what is actually
+                        // under the tab bar.
+                        pageColor = chromePageColor,
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
 
                 // Whichever bar is drawing reports its height here, for the
                 // guard to read at layout — never in composition, see the guard.
                 val floatingBarsHeight = remember { mutableIntStateOf(0) }
-                FloatingBarsTapGuard(
-                    barsHeight = { floatingBarsHeight.intValue },
-                    modifier = Modifier.align(Alignment.BottomCenter),
-                )
-
-                // One tab handler, whichever bar is drawing it.
-                // A tab is a fresh start: everything pushed over the old one —
-                // routes and release pages alike — goes with it.
-                val onTabSelected: (Int) -> Unit = { index ->
-                    navigator.clear()
-                    viewModel.closeMoodGenre()
-                    selectedTab = index
-
-                    // Every search tab tap resets the field, focuses it, and opens
-                    // the keyboard through SearchScreen's focus request.
-                    if (index == TAB_SEARCH) {
-                        viewModel.onQueryChange("")
-                        searchFocusRequested = true
-                    }
+                if (!isWebLandscapeLayout) {
+                    FloatingBarsTapGuard(
+                        barsHeight = { floatingBarsHeight.intValue },
+                        modifier = Modifier.align(Alignment.BottomCenter),
+                    )
                 }
 
                 val haptics = rememberHaptics()
@@ -4676,6 +4695,7 @@ private fun BitChordApp(
                 }
 
                 val miniArtwork = rememberMiniAutoMixArtwork(player.song, player.queue, player.queueIndex)
+                if (!isWebLandscapeLayout) {
                 if (glassActive) Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
@@ -4759,8 +4779,55 @@ private fun BitChordApp(
                         onActiveTabTap = onActiveTabTap,
                     )
                 }
+                }
             }
 
+        }
+        if (isWebLandscapeLayout) {
+            val waveformScrubberBar by AppSettings.waveformScrubberEnabled.collectAsStateWithLifecycle()
+            val liveWaveformBar by AppSettings.liveWaveformEnabled.collectAsStateWithLifecycle()
+            CompositionLocalProvider(
+                com.music.bitchord.ui.player.LocalWaveformScrubberEnabled provides waveformScrubberBar,
+                com.music.bitchord.ui.player.LocalLiveWaveformEnabled provides liveWaveformBar,
+            ) {
+                com.music.bitchord.ui.components.WebLandscapePlayerBar(
+                    song = player.song,
+                    isPlaying = player.isPlaying,
+                    positionMs = { player.position.positionMs },
+                    durationMs = player.durationMs,
+                    shuffleEnabled = shuffleEnabled,
+                    repeatMode = player.repeatMode,
+                    onPlayPause = { togglePlayPause() },
+                    onPrevious = { controller?.seekToPrevious() },
+                    onNext = { controller?.seekToNextMediaItem() },
+                    onToggleShuffle = { controller?.toggleShuffle() },
+                    onCycleRepeat = {
+                        controller?.let {
+                            val next = when (it.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                            it.repeatMode = next
+                        }
+                    },
+                    onSeekFraction = { fraction ->
+                        val duration = player.durationMs
+                        if (duration > 0L) {
+                            player.seekTo(
+                                (fraction * duration).toLong()
+                                    .coerceIn(0L, (duration - SEEK_END_GUARD_MS).coerceAtLeast(0L)),
+                            )
+                        }
+                    },
+                    onExpand = if (reducePlayerMotion) {
+                        { showNowPlaying = true }
+                    } else {
+                        playerSheetMotion::open
+                    },
+                )
+            }
+        }
         }
 
         val isLaptopActiveNow = MobileConnectService.activeDeck.value == ActiveDeck.LAPTOP && MobileConnectService.laptopState.value.currentSong != null
