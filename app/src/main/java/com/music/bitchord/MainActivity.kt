@@ -3308,7 +3308,7 @@ private fun BitChordApp(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
-                                    Brush.verticalGradient(
+                                    androidx.compose.ui.graphics.Brush.verticalGradient(
                                         0f to Color.Transparent,
                                         0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
                                         1f to MaterialTheme.colorScheme.background,
