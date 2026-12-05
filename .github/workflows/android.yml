@@ -54,3 +54,4 @@ jobs:
         path: |
           app/build/outputs/apk/prod/*/app-prod-universal-*.apk
           app/build/outputs/apk/prod/*/app-prod-arm64-v8a-*.apk
+          app/build/outputs/apk/prod/*/app-prod-armeabi-v7a-*.apk
