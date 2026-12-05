@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
-import { getAudio, getMixBeat, getPlayhead, usePlayer } from '@/state/player';
+import { getAudio, getAudioSpectrum, getMixBeat, getPlayhead, usePlayer } from '@/state/player';
+import { useUi } from '@/state/ui';
 import { clock, stepPulse } from './useScrubber';
 
 /**
@@ -137,6 +138,8 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
       const s = seed;
 
       const filledX = currentProgress * width;
+      const reactive = useUi.getState().reactiveWaveform && !paused;
+      const spectrum = reactive ? getAudioSpectrum(Math.min(48, count)) : null;
 
       for (let i = 0; i < count; i++) {
         const bx = startX + i * stride + barWidth / 2;
@@ -150,6 +153,12 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
           amp = Math.min(1.0, amp + 0.36 + 0.12 * (((hVal >>> 16) & 0xff) / 255));
         } else if (i % 7 === 3) {
           amp = Math.max(0.18, amp - 0.18);
+        }
+
+        if (spectrum && spectrum.length > 0) {
+          const specIdx = Math.floor((i / count) * spectrum.length);
+          const live = spectrum[specIdx] ?? 0;
+          amp = Math.min(1.0, Math.max(0.16, amp * 0.35 + live * 0.95));
         }
 
         const c1 = Math.floor(count * 0.35);

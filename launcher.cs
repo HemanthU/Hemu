@@ -39,6 +39,23 @@ class Program {
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, int wParam, int lParam);
 
+    private delegate IntPtr LowLevelKeyboardProc(int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern IntPtr SetWindowsHookEx(int idHook, LowLevelKeyboardProc lpfn, IntPtr hMod, uint dwThreadId);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool UnhookWindowsHookEx(IntPtr hhk);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr CallNextHookEx(IntPtr hhk, int nCode, IntPtr wParam, IntPtr lParam);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto)]
+    private static extern IntPtr GetModuleHandle(string lpModuleName);
+
     private static HotkeyForm uiHost;
     private static MiniPlayerForm miniForm;
 
@@ -52,20 +69,54 @@ class Program {
 
     class HotkeyForm : Form {
         private const int WM_HOTKEY = 0x0312;
+        private const int WH_KEYBOARD_LL = 13;
+        private const int WM_SYSKEYDOWN = 0x0104;
+        private const int WM_KEYDOWN = 0x0100;
+        private IntPtr kbHook = IntPtr.Zero;
+        private LowLevelKeyboardProc kbProc;
+        private bool hookSpace = false;
+        private bool hookNext = false;
+        private bool hookPrev = false;
+
         public HotkeyForm() {
             this.ShowInTaskbar = false;
             this.WindowState = FormWindowState.Minimized;
             this.FormBorderStyle = FormBorderStyle.None;
             this.Opacity = 0;
             this.CreateHandle();
-            // Ctrl + Alt + Space / Right / Left
-            RegisterHotKey(this.Handle, 1, 0x0003, (uint)Keys.Space);
-            RegisterHotKey(this.Handle, 2, 0x0003, (uint)Keys.Right);
-            RegisterHotKey(this.Handle, 3, 0x0003, (uint)Keys.Left);
+            // 2-key Option 1: Alt + Space (Play/Pause), Alt + . (Next), Alt + , (Prev)
+            bool ok1 = RegisterHotKey(this.Handle, 1, 0x0001 | 0x4000, (uint)Keys.Space);
+            bool ok2 = RegisterHotKey(this.Handle, 2, 0x0001 | 0x4000, (uint)Keys.OemPeriod);
+            bool ok3 = RegisterHotKey(this.Handle, 3, 0x0001 | 0x4000, (uint)Keys.Oemcomma);
             // Hardware media keys (if available)
             RegisterHotKey(this.Handle, 4, 0x0000, 0xB3); // VK_MEDIA_PLAY_PAUSE
             RegisterHotKey(this.Handle, 5, 0x0000, 0xB0); // VK_MEDIA_NEXT_TRACK
             RegisterHotKey(this.Handle, 6, 0x0000, 0xB1); // VK_MEDIA_PREV_TRACK
+            Log(string.Format("Hotkeys registered: Alt+Space={0}, Alt+.={1}, Alt+,={2}", ok1, ok2, ok3));
+
+            hookSpace = !ok1;
+            hookNext = !ok2;
+            hookPrev = !ok3;
+            if (hookSpace || hookNext || hookPrev) {
+                kbProc = HookCallback;
+                using (Process cur = Process.GetCurrentProcess())
+                using (ProcessModule mod = cur.MainModule) {
+                    kbHook = SetWindowsHookEx(WH_KEYBOARD_LL, kbProc, GetModuleHandle(mod.ModuleName), 0);
+                }
+                Log("Low-level keyboard hook fallback installed: " + (kbHook != IntPtr.Zero));
+            }
+        }
+        private IntPtr HookCallback(int nCode, IntPtr wParam, IntPtr lParam) {
+            if (nCode >= 0 && (wParam == (IntPtr)WM_SYSKEYDOWN || wParam == (IntPtr)WM_KEYDOWN)) {
+                int vk = Marshal.ReadInt32(lParam);
+                bool alt = (GetAsyncKeyState(0x12) & 0x8000) != 0; // VK_MENU
+                if (alt) {
+                    if (hookSpace && vk == (int)Keys.Space) { PushCommand("toggle"); return (IntPtr)1; }
+                    if (hookNext && vk == (int)Keys.OemPeriod) { PushCommand("next"); return (IntPtr)1; }
+                    if (hookPrev && vk == (int)Keys.Oemcomma) { PushCommand("prev"); return (IntPtr)1; }
+                }
+            }
+            return CallNextHookEx(kbHook, nCode, wParam, lParam);
         }
         protected override void SetVisibleCore(bool value) {
             base.SetVisibleCore(false);
@@ -79,8 +130,11 @@ class Program {
             base.WndProc(ref m);
         }
         protected override void Dispose(bool disposing) {
-            if (disposing && this.IsHandleCreated) {
-                for (int i = 1; i <= 6; i++) UnregisterHotKey(this.Handle, i);
+            if (disposing) {
+                if (kbHook != IntPtr.Zero) { UnhookWindowsHookEx(kbHook); kbHook = IntPtr.Zero; }
+                if (this.IsHandleCreated) {
+                    for (int i = 1; i <= 6; i++) UnregisterHotKey(this.Handle, i);
+                }
             }
             base.Dispose(disposing);
         }
@@ -93,6 +147,7 @@ class Program {
         private bool isPlaying = false;
         private double currentSec = 0;
         private double durationSec = 0;
+        private int[] liveLevels = null;
         private Bitmap artBmp = null;
         private Color bgLeft = Color.FromArgb(42, 46, 58);
         private Color bgRight = Color.FromArgb(24, 26, 34);
@@ -135,14 +190,16 @@ class Program {
             return path;
         }
 
-        public void ApplyState(string title, string artist, string artUrl, bool playing, double cur, double dur) {
+        public void ApplyState(string title, string artist, string artUrl, bool playing, double cur, double dur, int[] levels) {
             bool needPaint = trackTitle != title || trackArtist != artist || isPlaying != playing ||
-                             Math.Abs(currentSec - cur) >= 0.35 || Math.Abs(durationSec - dur) >= 0.5;
+                             Math.Abs(currentSec - cur) >= 0.35 || Math.Abs(durationSec - dur) >= 0.5 ||
+                             levels != null || (levels == null && liveLevels != null);
             trackTitle = string.IsNullOrEmpty(title) ? "Nothing Playing" : title;
             trackArtist = string.IsNullOrEmpty(artist) ? "Select a song to play" : artist;
             isPlaying = playing;
             currentSec = cur;
             durationSec = dur;
+            liveLevels = levels;
 
             if (artUrl != currentArtUrl) {
                 currentArtUrl = artUrl ?? "";
@@ -261,7 +318,8 @@ class Program {
             using (SolidBrush activeBrush = new SolidBrush(Color.FromArgb(238, 255, 255, 255)))
             using (SolidBrush dimBrush = new SolidBrush(Color.FromArgb(65, 255, 255, 255))) {
                 for (int i = 0; i < WaveHeights.Length; i++) {
-                    float bh = Math.Max(3f, (WaveHeights[i] / 100f) * waveRect.Height);
+                    int hPct = (liveLevels != null && i < liveLevels.Length) ? liveLevels[i] : WaveHeights[i];
+                    float bh = Math.Max(3f, (hPct / 100f) * waveRect.Height);
                     float bx = waveRect.X + i * (bw + gap);
                     float by = waveRect.Y + (waveRect.Height - bh) / 2f;
                     using (GraphicsPath bp = RoundedRect(new Rectangle((int)bx, (int)by, (int)bw, (int)bh), 1)) {
@@ -828,7 +886,17 @@ class Program {
                             bool pl = st.ContainsKey("playing") && Convert.ToBoolean(st["playing"]);
                             double cur = st.ContainsKey("currentSec") ? Convert.ToDouble(st["currentSec"], CultureInfo.InvariantCulture) : 0;
                             double dur = st.ContainsKey("durationSec") ? Convert.ToDouble(st["durationSec"], CultureInfo.InvariantCulture) : 0;
-                            uiHost.BeginInvoke((Action)(() => miniForm.ApplyState(t, a, art, pl, cur, dur)));
+                            int[] lv = null;
+                            if (st.ContainsKey("levels") && st["levels"] is object[]) {
+                                object[] arr = (object[])st["levels"];
+                                lv = new int[arr.Length];
+                                for (int i = 0; i < arr.Length; i++) lv[i] = Convert.ToInt32(arr[i]);
+                            } else if (st.ContainsKey("levels") && st["levels"] is System.Collections.ArrayList) {
+                                var arr = (System.Collections.ArrayList)st["levels"];
+                                lv = new int[arr.Count];
+                                for (int i = 0; i < arr.Count; i++) lv[i] = Convert.ToInt32(arr[i]);
+                            }
+                            uiHost.BeginInvoke((Action)(() => miniForm.ApplyState(t, a, art, pl, cur, dur, lv)));
                         } catch { }
                     }
                     SendJson(stream, 200, "OK", open ? "{\"open\":true}" : "{\"open\":false}");

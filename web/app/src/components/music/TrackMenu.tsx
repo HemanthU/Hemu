@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, Video } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, ThumbsDown, Video } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -10,6 +10,7 @@ import {
 } from '@/data/music/queries';
 import type { Track } from '@/data/music/types';
 import { PlayerControlMenuItems, saveTrackWithToast, SleepTimerChoices } from '@/shell/PlayerExtrasMenu';
+import { useContentFilter } from '@/state/contentFilter';
 import { usePlayer } from '@/state/player';
 import { showToast } from '@/state/toast';
 
@@ -103,8 +104,9 @@ function TrackMenuItems({
   if (view === 'sleep') {
     return <SleepTimerChoices onDone={onClose} onBack={() => setView('main')} />;
   }
-  const { playNext, addToQueue, switchCurrentStream, nowPlaying } = usePlayer.getState();
+  const { playNext, addToQueue, switchCurrentStream, next, nowPlaying } = usePlayer.getState();
   const isCurrent = nowPlaying?.videoId === track.videoId;
+  const disliked = useContentFilter((s) => s.dislikedIds.includes(track.videoId));
   return (
     <>
       {videoAction && (
@@ -171,6 +173,17 @@ function TrackMenuItems({
         }}
       >
         Download Audio (.m4a)
+      </MenuItem>
+      <MenuItem
+        icon={<ThumbsDown size={15} />}
+        onSelect={() => {
+          onClose();
+          const nowDisliked = useContentFilter.getState().toggleDislikeTrack(track.videoId);
+          showToast(nowDisliked ? 'Disliked — will auto-skip' : 'Removed dislike');
+          if (nowDisliked && isCurrent) next();
+        }}
+      >
+        {disliked ? 'Remove Dislike' : isCurrent ? 'Dislike & Skip' : 'Dislike Track'}
       </MenuItem>
       {isCurrent && (
         <MenuItem
