@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -54,6 +55,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
 import kotlin.math.cos
+
+val LocalLiveWaveformEnabled = compositionLocalOf { true }
 
 /**
  * Apple Music's scrubber: a hairline capsule with no thumb knob, which
@@ -111,9 +114,25 @@ fun ThinSlider(
     vibrant: Boolean = false,
     waveformBars: Boolean = false,
     trackSeed: Int = 0,
+    isPlaying: Boolean = false,
 ) {
-    val effectiveIdleHeight = if (waveformBars && idleHeight == 7.dp) 48.dp else idleHeight
-    val effectiveActiveHeight = if (waveformBars && activeHeight == 12.dp) 54.dp else activeHeight
+    val showWaveform = waveformBars && LocalLiveWaveformEnabled.current
+    val effectiveIdleHeight = if (showWaveform && idleHeight == 7.dp) 48.dp else idleHeight
+    val effectiveActiveHeight = if (showWaveform && activeHeight == 12.dp) 54.dp else activeHeight
+    val liveWavePhase = if (showWaveform && isPlaying) {
+        val waveTransition = rememberInfiniteTransition(label = "liveWave")
+        waveTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2.0 * PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 1600, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart,
+            ),
+            label = "wavePhase",
+        ).value
+    } else {
+        0f
+    }
     var dragging by remember { mutableStateOf(false) }
     val height by animateDpAsState(
         targetValue = if (dragging) effectiveActiveHeight else effectiveIdleHeight,
@@ -166,7 +185,7 @@ fun ThinSlider(
         modifier = modifier
             .fillMaxWidth()
             // Generous invisible touch target — the visible bar is only ~7dp.
-            .height(if (waveformBars) effectiveActiveHeight + 8.dp else activeHeight + 22.dp)
+            .height(if (showWaveform) effectiveActiveHeight + 8.dp else activeHeight + 22.dp)
             // One gesture loop for both taps and drags. Two separate detectors
             // — a drag one plus a tap one — meant taps never landed: the drag
             // detector took the pointer and a tap has no drag to report.
@@ -208,7 +227,7 @@ fun ThinSlider(
             val fraction = base + (1f - base) * cover
             val filled = size.width * fraction * fillFactor
 
-            if (waveformBars) {
+            if (showWaveform) {
                 // Namida / SoundCloud vertical audio waveform spectrum bars - Bigger & Beat-Seeded
                 val totalWidth = size.width
                 val barWidth = 2.8.dp.toPx()
@@ -247,7 +266,14 @@ fun ThinSlider(
 
                     val rawAmp = amp.coerceIn(0.18f, 1.0f)
                     val dragBoost = if (dragging) 1.08f else 1.0f
-                    val bHeight = (minWaveHeight + (maxWaveHeight - minWaveHeight) * rawAmp * dragBoost).coerceAtMost(size.height)
+                    val livePulse = if (isPlaying) {
+                        val wave = 0.84f + 0.24f * sin(liveWavePhase + i * 0.55f)
+                        val headBoost = if (kotlin.math.abs(bx - filled) < 32.dp.toPx()) 1.15f else 1.0f
+                        wave * headBoost
+                    } else {
+                        1.0f
+                    }
+                    val bHeight = (minWaveHeight + (maxWaveHeight - minWaveHeight) * rawAmp * dragBoost * livePulse).coerceAtMost(size.height)
 
                     val isPlayed = bx <= filled
                     val barColor = if (isPlayed) {
