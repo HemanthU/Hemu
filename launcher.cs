@@ -5,6 +5,7 @@ using System.Drawing;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Web.Script.Serialization;
@@ -19,6 +20,56 @@ class Program {
     private static string baseDir;
 
     private static string logFile;
+    private static readonly object hotkeyLock = new object();
+    private static long hotkeySeq = 0;
+    private static string lastHotkeyCmd = "";
+
+    [DllImport("user32.dll")]
+    private static extern bool RegisterHotKey(IntPtr hWnd, int id, uint fsModifiers, uint vk);
+
+    [DllImport("user32.dll")]
+    private static extern bool UnregisterHotKey(IntPtr hWnd, int id);
+
+    class HotkeyForm : Form {
+        private const int WM_HOTKEY = 0x0312;
+        public HotkeyForm() {
+            this.ShowInTaskbar = false;
+            this.WindowState = FormWindowState.Minimized;
+            this.FormBorderStyle = FormBorderStyle.None;
+            this.Opacity = 0;
+            this.CreateHandle();
+            // Ctrl + Alt + Space / Right / Left
+            RegisterHotKey(this.Handle, 1, 0x0003, (uint)Keys.Space);
+            RegisterHotKey(this.Handle, 2, 0x0003, (uint)Keys.Right);
+            RegisterHotKey(this.Handle, 3, 0x0003, (uint)Keys.Left);
+            // Hardware media keys (if available)
+            RegisterHotKey(this.Handle, 4, 0x0000, 0xB3); // VK_MEDIA_PLAY_PAUSE
+            RegisterHotKey(this.Handle, 5, 0x0000, 0xB0); // VK_MEDIA_NEXT_TRACK
+            RegisterHotKey(this.Handle, 6, 0x0000, 0xB1); // VK_MEDIA_PREV_TRACK
+        }
+        protected override void SetVisibleCore(bool value) {
+            base.SetVisibleCore(false);
+        }
+        protected override void WndProc(ref Message m) {
+            if (m.Msg == WM_HOTKEY) {
+                int id = m.WParam.ToInt32();
+                string cmd = (id == 1 || id == 4) ? "toggle" : (id == 2 || id == 5) ? "next" : (id == 3 || id == 6) ? "prev" : "";
+                if (!string.IsNullOrEmpty(cmd)) {
+                    lock (hotkeyLock) {
+                        hotkeySeq++;
+                        lastHotkeyCmd = cmd;
+                    }
+                }
+            }
+            base.WndProc(ref m);
+        }
+        protected override void Dispose(bool disposing) {
+            if (disposing && this.IsHandleCreated) {
+                for (int i = 1; i <= 6; i++) UnregisterHotKey(this.Handle, i);
+            }
+            base.Dispose(disposing);
+        }
+    }
 
     static void Log(string msg) {
         try {
@@ -166,7 +217,9 @@ class Program {
             };
 
             Log("Entering Application.Run...");
-            Application.Run(new ApplicationContext());
+            using (HotkeyForm hk = new HotkeyForm()) {
+                Application.Run(new ApplicationContext());
+            }
             Log("Application.Run exited.");
         } catch (Exception ex) {
             Log("Fatal error: " + ex.ToString());
@@ -453,6 +506,16 @@ class Program {
 
                 if (rawUrl == "/_bridge/ping") {
                     SendJson(stream, 200, "OK", "{\"version\":\"0.4.4\",\"protocol\":1,\"browser\":\"chromium\",\"capabilities\":[\"yt\",\"lyrics\"]}");
+                    return;
+                }
+                if (rawUrl == "/_bridge/hotkeys") {
+                    long seq;
+                    string cmd;
+                    lock (hotkeyLock) {
+                        seq = hotkeySeq;
+                        cmd = lastHotkeyCmd;
+                    }
+                    SendJson(stream, 200, "OK", string.Format("{{\"seq\":{0},\"cmd\":\"{1}\"}}", seq, cmd));
                     return;
                 }
                 if (rawUrl == "/_bridge/fetch" && method == "POST") {

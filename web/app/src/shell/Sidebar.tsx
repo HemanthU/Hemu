@@ -1,4 +1,4 @@
-import { ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, Radio, Settings, Sparkles } from 'lucide-react';
+import { HardDriveDownload, ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, Radio, Settings, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -34,6 +34,7 @@ const PRIMARY: NavItem[] = [
   { to: '/new', label: 'New', Icon: NewIcon },
   { to: '/radio', label: 'Radio', Icon: ({ size, className }) => <Radio size={size ? size - 6 : 18} className={className} /> },
   { to: '/smart-playlists', label: 'Smart Lists', Icon: ({ size, className }) => <Sparkles size={size ? size - 6 : 18} className={className} /> },
+  { to: '/offline', label: 'Offline', Icon: ({ size, className }) => <HardDriveDownload size={size ? size - 6 : 18} className={className} /> },
 ];
 
 const LIBRARY_ICONS: Record<Exclude<LibrarySection, 'playlists'>, NavItem['Icon']> = {
