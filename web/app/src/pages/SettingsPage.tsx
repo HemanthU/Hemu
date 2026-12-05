@@ -96,6 +96,8 @@ export default function SettingsPage() {
   const setBackgroundBlur = useUi((s) => s.setBackgroundBlur);
   const backgroundBrightness = useUi((s) => s.backgroundBrightness);
   const setBackgroundBrightness = useUi((s) => s.setBackgroundBrightness);
+  const backgroundPositionX = useUi((s) => s.backgroundPositionX);
+  const setBackgroundPositionX = useUi((s) => s.setBackgroundPositionX);
   const bgFileRef = useRef<HTMLInputElement>(null);
 
   const onPickBackground = (e: ChangeEvent<HTMLInputElement>) => {
@@ -326,6 +328,30 @@ export default function SettingsPage() {
                   />
                   <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
                     {backgroundBlur}px
+                  </span>
+                </div>
+              </div>
+              <div className={settingsUi.row}>
+                <div className={settingsUi.rowText}>
+                  <span>Photo Horizontal Position</span>
+                  <span className={settingsUi.rowDetail}>Slide background photo left or right (0%–100%).</span>
+                </div>
+                <div className="flex items-center gap-3 min-w-[190px]">
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={backgroundPositionX}
+                    onChange={(e) => setBackgroundPositionX(Number(e.target.value))}
+                    aria-label="Photo Horizontal Position"
+                    className="h-1.5 w-32 cursor-pointer appearance-none rounded-full outline-none accent-key"
+                    style={{
+                      background: `linear-gradient(to right, var(--keyColor) 0%, var(--keyColor) ${backgroundPositionX}%, rgba(255,255,255,0.16) ${backgroundPositionX}%, rgba(255,255,255,0.16) 100%)`,
+                    }}
+                  />
+                  <span className="w-10 text-right tabular-nums text-xs font-semibold text-primary">
+                    {backgroundPositionX}%
                   </span>
                 </div>
               </div>

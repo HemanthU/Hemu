@@ -42,6 +42,9 @@ interface UiState {
   /** Background brightness multiplier (0.3 to 1.5). */
   backgroundBrightness: number;
   setBackgroundBrightness: (brightness: number) => void;
+  /** Horizontal focal position of the background photo (0% left to 100% right). */
+  backgroundPositionX: number;
+  setBackgroundPositionX: (posX: number) => void;
   /** Real-time audio-reactive waveform bars in Mini Player and Full-Screen Player. */
   reactiveWaveform: boolean;
   setReactiveWaveform: (enabled: boolean) => void;
@@ -193,6 +196,18 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem(BG_BRIGHTNESS_KEY, String(backgroundBrightness));
     } catch {}
     set({ backgroundBrightness });
+  },
+  backgroundPositionX: (() => {
+    if (typeof localStorage === 'undefined') return 50;
+    const raw = Number(localStorage.getItem('hemu:bg-pos-x'));
+    return Number.isFinite(raw) && raw >= 0 && raw <= 100 ? raw : 50;
+  })(),
+  setBackgroundPositionX: (posX) => {
+    const backgroundPositionX = Math.min(100, Math.max(0, Math.round(posX)));
+    try {
+      localStorage.setItem('hemu:bg-pos-x', String(backgroundPositionX));
+    } catch {}
+    set({ backgroundPositionX });
   },
   reactiveWaveform: typeof localStorage === 'undefined' ? true : localStorage.getItem('hemu:reactive-waveform') !== '0',
   setReactiveWaveform: (reactiveWaveform) => {

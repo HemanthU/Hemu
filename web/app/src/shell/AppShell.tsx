@@ -53,6 +53,7 @@ export function AppShell() {
   const backgroundFade = useUi((s) => s.backgroundFade);
   const backgroundBlur = useUi((s) => s.backgroundBlur);
   const backgroundBrightness = useUi((s) => s.backgroundBrightness);
+  const backgroundPositionX = useUi((s) => s.backgroundPositionX);
 
   let banner = null;
   if (mobile) {
@@ -99,6 +100,7 @@ export function AppShell() {
               className="size-full object-cover transition-[opacity,filter,transform] duration-300"
               style={{
                 opacity: backgroundOpacity,
+                objectPosition: `${backgroundPositionX}% 50%`,
                 filter: `blur(${backgroundBlur}px) brightness(${backgroundBrightness})`,
                 transform: backgroundBlur > 0 ? 'scale(1.06)' : undefined,
               }}
