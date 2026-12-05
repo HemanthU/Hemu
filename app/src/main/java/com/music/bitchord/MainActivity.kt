@@ -3277,7 +3277,12 @@ private fun BitChordApp(
         ) {
             Box(Modifier.weight(1f).fillMaxHeight()) {
                 val globalPortrait = rememberPortraitSettingsState()
+                val bgFadeEnabled = AppSettings.backgroundFadeEnabled.collectAsStateWithLifecycle().value
+                val bgBrightness = AppSettings.backgroundBrightness.collectAsStateWithLifecycle().value
                 if (globalPortrait.showBackground && globalPortrait.model != null) {
+                    val brightMatrix = androidx.compose.ui.graphics.ColorMatrix().apply {
+                        setToScale(bgBrightness, bgBrightness, bgBrightness, 1f)
+                    }
                     coil3.compose.AsyncImage(
                         model = globalPortrait.model,
                         contentDescription = null,
@@ -3286,21 +3291,24 @@ private fun BitChordApp(
                             (globalPortrait.alignmentX * 2f - 1f).coerceIn(-1f, 1f),
                             -0.2f,
                         ),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(brightMatrix),
                         modifier = Modifier
                             .fillMaxSize()
-                            .graphicsLayer { alpha = globalPortrait.opacity.coerceIn(0.05f, 0.45f) },
+                            .graphicsLayer { alpha = globalPortrait.opacity.coerceIn(0.05f, 1.0f) },
                     )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0f to Color.Transparent,
-                                    0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
-                                    1f to MaterialTheme.colorScheme.background,
+                    if (bgFadeEnabled) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0f to Color.Transparent,
+                                        0.65f to MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                                        1f to MaterialTheme.colorScheme.background,
+                                    ),
                                 ),
-                            ),
-                    )
+                        )
+                    }
                 }
                 AnimatedContent(
                     // Whatever is on top of the back stack — see [AppNavigator].

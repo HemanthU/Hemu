@@ -54,6 +54,7 @@ export function AppShell() {
   const backgroundBlur = useUi((s) => s.backgroundBlur);
   const backgroundBrightness = useUi((s) => s.backgroundBrightness);
   const backgroundPositionX = useUi((s) => s.backgroundPositionX);
+  const backgroundZoom = useUi((s) => s.backgroundZoom);
 
   let banner = null;
   if (mobile) {
@@ -102,7 +103,14 @@ export function AppShell() {
                 opacity: backgroundOpacity,
                 objectPosition: `${backgroundPositionX}% 50%`,
                 filter: `blur(${backgroundBlur}px) brightness(${backgroundBrightness})`,
-                transform: backgroundBlur > 0 ? 'scale(1.06)' : undefined,
+                transform: (() => {
+                  const panScale = backgroundPositionX !== 50 ? 1.15 : 1;
+                  const blurScale = backgroundBlur > 0 ? 1.06 : 1;
+                  const zoomScale = backgroundZoom / 100;
+                  const totalScale = Math.max(panScale, blurScale) * zoomScale;
+                  const shiftX = ((50 - backgroundPositionX) / 50) * Math.max(6, (totalScale - 1) * 45);
+                  return `translateX(${shiftX.toFixed(2)}%) scale(${totalScale.toFixed(3)})`;
+                })(),
               }}
             />
             {backgroundFade && (
