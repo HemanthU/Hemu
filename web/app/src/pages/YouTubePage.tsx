@@ -28,25 +28,102 @@ function formatDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function YouTubeSearchBox({ onSearch }: { onSearch: (q: string) => void }) {
+  const [draft, setDraft] = useState('');
+  const [debouncedDraft, setDebouncedDraft] = useState('');
+  const [suggestOpen, setSuggestOpen] = useState(false);
+
+  useEffect(() => {
+    const trimmed = draft.trim();
+    if (!trimmed) {
+      setDebouncedDraft('');
+      return;
+    }
+    const t = setTimeout(() => setDebouncedDraft(trimmed), 75);
+    return () => clearTimeout(t);
+  }, [draft]);
+
+  const suggestions = useYouTubeSuggestions(debouncedDraft);
+  const suggestList = suggestions.data ?? [];
+
+  return (
+    <div className="relative">
+      <form
+        className="flex items-center gap-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setSuggestOpen(false);
+          onSearch(draft.trim());
+        }}
+      >
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-secondary" />
+          <input
+            type="search"
+            value={draft}
+            onFocus={() => setSuggestOpen(true)}
+            onBlur={() => setTimeout(() => setSuggestOpen(false), 160)}
+            onKeyDown={(e) => {
+              if (e.key === 'Escape') setSuggestOpen(false);
+            }}
+            onChange={(e) => {
+              const val = e.target.value;
+              setDraft(val);
+              setSuggestOpen(true);
+              if (!val.trim()) onSearch('');
+            }}
+            placeholder="Search YouTube videos..."
+            className="w-72 rounded-xl border border-white/15 bg-white/5 py-1.5 pr-3 pl-8 text-xs text-primary outline-none placeholder:text-secondary focus:border-key max-sm:w-44"
+          />
+        </div>
+        <button
+          type="submit"
+          className="rounded-xl bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+        >
+          Search
+        </button>
+      </form>
+
+      {suggestOpen && debouncedDraft && suggestList.length > 0 && (
+        <div
+          className="absolute top-full left-0 z-30 mt-1.5 w-72 overflow-hidden rounded-xl border border-white/15 bg-surface p-1 shadow-xl backdrop-blur-xl max-sm:w-56"
+          role="listbox"
+          aria-label="YouTube search suggestions"
+        >
+          {suggestList.slice(0, 8).map((s) => (
+            <button
+              key={s}
+              type="button"
+              role="option"
+              aria-selected={false}
+              onMouseDown={(e) => {
+                e.preventDefault();
+                setDraft(s);
+                onSearch(s);
+                setSuggestOpen(false);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-primary hover:bg-white/10"
+            >
+              <Search size={12} className="flex-none text-secondary" />
+              <span className="truncate">{s}</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function YouTubePage() {
   const navigate = useNavigate();
   const { missing } = useYouTubeReady();
   const signedIn = useSignedIn();
   const [category, setCategory] = useState<string>('All');
-  const [draft, setDraft] = useState('');
-  const [debouncedDraft, setDebouncedDraft] = useState('');
   const [query, setQuery] = useState('');
-  const [suggestOpen, setSuggestOpen] = useState(false);
   const sentinelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const t = setTimeout(() => setDebouncedDraft(draft.trim()), 180);
-    return () => clearTimeout(t);
-  }, [draft]);
 
   const feed = useYouTubeFeed(category);
   const search = useYouTubeVideoSearch(query, query.trim().length > 0);
-  const suggestions = useYouTubeSuggestions(debouncedDraft);
   const searching = query.trim().length > 0;
   const activeQuery = searching ? search : feed;
 
@@ -101,73 +178,12 @@ export default function YouTubePage() {
   const isLoading = activeQuery.isLoading;
   const error = activeQuery.error;
   const pagesCount = activeQuery.data?.pages.length ?? 0;
-  const suggestList = suggestions.data ?? [];
 
   return (
     <div className="mx-(--body-gutter) flex flex-col gap-6 pb-28 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <PageHeader title="YouTube" />
-        <div className="relative">
-          <form
-            className="flex items-center gap-2"
-            onSubmit={(e) => {
-              e.preventDefault();
-              setSuggestOpen(false);
-              setQuery(draft.trim());
-            }}
-          >
-            <div className="relative">
-              <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-secondary" />
-              <input
-                type="search"
-                value={draft}
-                onFocus={() => setSuggestOpen(true)}
-                onBlur={() => setTimeout(() => setSuggestOpen(false), 160)}
-                onChange={(e) => {
-                  const val = e.target.value;
-                  setDraft(val);
-                  setSuggestOpen(true);
-                  if (!val.trim()) setQuery('');
-                }}
-                placeholder="Search YouTube videos..."
-                className="w-72 rounded-xl border border-white/15 bg-white/5 py-1.5 pr-3 pl-8 text-xs text-primary outline-none placeholder:text-secondary focus:border-key max-sm:w-44"
-              />
-            </div>
-            <button
-              type="submit"
-              className="rounded-xl bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
-            >
-              Search
-            </button>
-          </form>
-
-          {suggestOpen && debouncedDraft && suggestList.length > 0 && (
-            <div
-              className="absolute top-full left-0 z-30 mt-1.5 w-72 overflow-hidden rounded-xl border border-white/15 bg-surface p-1 shadow-xl backdrop-blur-xl max-sm:w-56"
-              role="listbox"
-              aria-label="YouTube search suggestions"
-            >
-              {suggestList.slice(0, 8).map((s) => (
-                <button
-                  key={s}
-                  type="button"
-                  role="option"
-                  aria-selected={false}
-                  onMouseDown={(e) => {
-                    e.preventDefault();
-                    setDraft(s);
-                    setQuery(s);
-                    setSuggestOpen(false);
-                  }}
-                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-primary hover:bg-white/10"
-                >
-                  <Search size={12} className="flex-none text-secondary" />
-                  <span className="truncate">{s}</span>
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
+        <YouTubeSearchBox onSearch={setQuery} />
       </div>
 
       {!searching && (
