@@ -15,7 +15,7 @@ import {
 } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
 
-const CATEGORIES = ['All', 'Shorts', 'Music', 'Gaming', 'Tech', 'Podcasts', 'Movies'] as const;
+const CATEGORIES = ['All', 'Subscriptions', 'Shorts', 'Music', 'Gaming', 'Tech', 'Podcasts', 'Movies'] as const;
 const AUTO_SCROLL_PAGES = 3;
 
 function formatDuration(sec: number | null): string {
@@ -232,7 +232,13 @@ export default function YouTubePage() {
         <section aria-label="YouTube Feed" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold text-primary">
-              {searching ? `Results for “${query}”` : signedIn ? 'Your YouTube Feed' : 'Trending Videos'}
+              {searching
+                ? `Results for “${query}”`
+                : category === 'Subscriptions'
+                  ? 'Subscriptions'
+                  : signedIn
+                    ? 'Your YouTube Feed'
+                    : 'Trending Videos'}
             </h2>
             {!searching && !signedIn && (
               <span className="text-xs text-secondary">Sign in to YouTube in the extension for your personal feed</span>

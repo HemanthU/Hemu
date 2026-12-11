@@ -130,6 +130,12 @@ export function useKeyboardShortcuts() {
         event.preventDefault();
         return player.setPlaybackRate(1.0);
       }
+      if (event.key === '?' && !command) {
+        event.preventDefault();
+        const ui = useUi.getState();
+        ui.setShortcutsOpen(!ui.shortcutsOpen);
+        return;
+      }
       if (event.key === 'Escape') {
         const ui = useUi.getState();
         // A menu or dialog over the player closes first, on its own.

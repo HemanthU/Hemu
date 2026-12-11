@@ -15,6 +15,7 @@ import { useGlobalHotkeys } from './useGlobalHotkeys';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
 import { Banner, bannerButtonClass } from './Banner';
 import { CommandPalette } from './CommandPalette';
+import { ShortcutsModal } from './ShortcutsModal';
 import { MobileTopBar } from './MobileTopBar';
 import { PlayerBar } from './PlayerBar';
 import { SidePanel } from './SidePanel';
@@ -163,6 +164,7 @@ export function AppShell() {
       {banner}
       <ToastHost />
       <CommandPalette />
+      <ShortcutsModal />
       {fullScreen && (
         <Suspense fallback={null}>
           <FullScreenPlayer />

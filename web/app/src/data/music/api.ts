@@ -278,6 +278,58 @@ export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeF
   const shorts: MusicItem[] = [];
   const seen = new Set<string>();
 
+  if (category === 'Subscriptions') {
+    type SubsPage = { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> } | null;
+    let subsPage = null as SubsPage;
+    try {
+      const subs = await yt.getSubscriptionsFeed();
+      subsPage = subs as unknown as typeof subsPage;
+      for (const raw of subs.videos ?? []) {
+        const node = raw as { type?: string; content_type?: string };
+        const mapped = mapYouTubeVideoNode(raw);
+        if (!mapped || seen.has(mapped.id)) continue;
+        seen.add(mapped.id);
+        if (
+          node.type === 'ShortsLockupView' ||
+          node.type === 'ReelItem' ||
+          (node.type === 'LockupView' && node.content_type === 'SHORT')
+        ) {
+          shorts.push(mapped);
+        } else {
+          videos.push(mapped);
+        }
+      }
+    } catch (err) {
+      console.warn('[YouTubeFeed] getSubscriptionsFeed failed:', err);
+    }
+
+    const mapSubsContinuation = (p: typeof subsPage): Paged<YouTubeFeedData> => {
+      const nextVideos: MusicItem[] = [];
+      for (const raw of p?.videos ?? []) {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          nextVideos.push(mapped);
+        }
+      }
+      return {
+        data: { videos: nextVideos, shorts: [] },
+        next:
+          p?.has_continuation && p.getContinuation
+            ? () => orEnd(async () => mapSubsContinuation((await p.getContinuation!()) as typeof subsPage), { videos: [], shorts: [] })
+            : null,
+      };
+    };
+
+    return {
+      data: { videos, shorts },
+      next:
+        subsPage?.has_continuation && subsPage.getContinuation
+          ? () => orEnd(async () => mapSubsContinuation((await subsPage!.getContinuation!()) as typeof subsPage), { videos: [], shorts: [] })
+          : null,
+    };
+  }
+
   if (category !== 'All') {
     const query = category === 'Shorts' ? 'youtube shorts trending' : `${category} trending videos`;
     const paged = await searchYouTubeVideosPaged(query);
