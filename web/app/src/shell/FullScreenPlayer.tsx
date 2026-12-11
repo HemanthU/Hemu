@@ -1,4 +1,4 @@
-import { Maximize, Minimize, PictureInPicture2, X } from 'lucide-react';
+import { Maximize, Minimize, PictureInPicture2, RotateCcw, RotateCw, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -21,7 +21,7 @@ import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
-import { usePlayer } from '@/state/player';
+import { getPlayhead, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
 import { Credits, PageLink, pageLink } from './Lcd';
@@ -81,20 +81,30 @@ const toggle = `${transportButton} size-9 text-tertiary aria-pressed:text-primar
 const skip = `${transportButton} size-12 text-primary`;
 
 /** Shuffle, previous, play/pause, next, repeat. No volume: the pill keeps that. */
-function Transport() {
+function Transport({ isVideo = false }: { isVideo?: boolean }) {
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
-  const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const hasNext = usePlayer((s) => s.index + 1 < s.queue.length || s.repeat !== 'off' || (s.autoplay && s.index >= 0));
   const shuffle = usePlayer((s) => s.shuffle);
   const repeat = usePlayer((s) => s.repeat);
-  const { togglePlay, next, previous, toggleShuffle, cycleRepeat } = usePlayer.getState();
+  const { togglePlay, next, previous, toggleShuffle, cycleRepeat, seek } = usePlayer.getState();
+
+  const seekBy = (delta: number) => {
+    const cur = getPlayhead()?.sec ?? 0;
+    seek(Math.max(0, cur + delta));
+  };
 
   return (
     <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] mb-0 flex h-13 w-[min(100%,315px)] items-center justify-between">
-      <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
-        <ShuffleIcon size={30} />
-      </button>
+      {isVideo ? (
+        <button className={toggle} disabled={!hasTrack} aria-label="Back 10 seconds" onClick={() => seekBy(-10)}>
+          <RotateCcw size={18} />
+        </button>
+      ) : (
+        <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
+          <ShuffleIcon size={30} />
+        </button>
+      )}
       <button className={skip} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
         <BackwardIcon size={40} />
       </button>
@@ -104,14 +114,20 @@ function Transport() {
       <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
         <ForwardIcon size={40} />
       </button>
-      <button
-        className={toggle}
-        aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
-        aria-pressed={repeat !== 'off'}
-        onClick={cycleRepeat}
-      >
-        {repeat === 'one' ? <RepeatOneIcon size={30} /> : <RepeatIcon size={30} />}
-      </button>
+      {isVideo ? (
+        <button className={toggle} disabled={!hasTrack} aria-label="Forward 10 seconds" onClick={() => seekBy(10)}>
+          <RotateCw size={18} />
+        </button>
+      ) : (
+        <button
+          className={toggle}
+          aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
+          aria-pressed={repeat !== 'off'}
+          onClick={cycleRepeat}
+        >
+          {repeat === 'one' ? <RepeatOneIcon size={30} /> : <RepeatIcon size={30} />}
+        </button>
+      )}
     </div>
   );
 }
@@ -401,8 +417,8 @@ export function FullScreenPlayer() {
             )}
           </div>
 
-          {waveformScrubber ? <WaveformScrubber /> : <Scrubber />}
-          <Transport />
+          {waveformScrubber ? <WaveformScrubber liveSync={!video} /> : <Scrubber />}
+          <Transport isVideo={video} />
         </section>
 
         {showLyrics && (

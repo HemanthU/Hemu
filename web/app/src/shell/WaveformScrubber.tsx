@@ -20,7 +20,15 @@ function trackSeedOf(id: string | null | undefined): number {
  * Namida / SoundCloud vertical audio waveform spectrum bars scrubber,
  * matching ThinSlider.kt from the Hemu mobile app.
  */
-export function WaveformScrubber({ className = '' }: { className?: string }) {
+export function WaveformScrubber({
+  className = '',
+  compact = false,
+  liveSync = true,
+}: {
+  className?: string;
+  compact?: boolean;
+  liveSync?: boolean;
+}) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const elapsedRef = useRef<HTMLSpanElement | null>(null);
@@ -131,17 +139,18 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
       }
 
       // Discrete spectrum bars matching ThinSlider.kt
-      const barWidth = 3;
+      const barWidth = compact ? 2 : 3;
       const barGap = 2;
       const stride = barWidth + barGap;
       const count = Math.max(1, Math.floor(width / stride));
       const startX = (width - (count * stride - barGap)) / 2;
-      const maxWaveHeight = Math.max(28, height - 6);
-      const minWaveHeight = 6;
+      const maxWaveHeight = compact ? Math.max(8, height - 2) : Math.max(28, height - 6);
+      const minWaveHeight = compact ? 3 : 6;
       const s = seed;
 
       const filledX = currentProgress * width;
-      const reactive = useUi.getState().reactiveWaveform && !paused;
+      const hoverX = hoverFraction !== null ? hoverFraction * width : -1;
+      const reactive = liveSync && useUi.getState().reactiveWaveform && !paused;
       const spectrum = reactive ? getAudioSpectrum(Math.min(48, count)) : null;
 
       for (let i = 0; i < count; i++) {
@@ -180,10 +189,13 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
         const barY = (height - barH) / 2;
 
         const isPlayed = bx <= filledX;
+        const isHovered = !isPlayed && hoverX >= 0 && bx <= hoverX;
 
         if (isPlayed) {
           const alpha = mix.active ? 0.85 * mix.alpha : 0.95;
           ctx.fillStyle = `rgba(255, 255, 255, ${alpha})`;
+        } else if (isHovered) {
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
         } else {
           ctx.fillStyle = 'rgba(255, 255, 255, 0.22)';
         }
@@ -216,13 +228,13 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
       ro.disconnect();
       audio?.removeEventListener('seeked', onSeeked);
     };
-  }, [status, deck, dragging, mixing, seed]);
+  }, [status, deck, dragging, mixing, seed, compact, liveSync, hoverFraction]);
 
   return (
-    <div className={`mt-3.5 select-none ${className}`}>
+    <div className={`${compact ? '' : 'mt-3.5 '}select-none ${className}`}>
       <div
         ref={containerRef}
-        className="relative h-11 w-full cursor-pointer touch-none flex items-center justify-center group"
+        className={`relative ${compact ? 'h-3' : 'h-11'} w-full cursor-pointer touch-none flex items-center justify-center group`}
         {...handlers}
       >
         <canvas
@@ -231,17 +243,19 @@ export function WaveformScrubber({ className = '' }: { className?: string }) {
           style={{ width: '100%', height: '100%' }}
         />
       </div>
-      <div className="relative mt-1 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
-        <span ref={elapsedRef}>0:00</span>
-        <span
-          ref={mixLabelRef}
-          className="pointer-events-none absolute inset-x-0 text-center text-secondary opacity-0 transition-opacity"
-          aria-hidden="true"
-        >
-          Mixing
-        </span>
-        <span ref={remainingRef}>-0:00</span>
-      </div>
+      {!compact && (
+        <div className="relative mt-1 flex justify-between type-[500_11px/14px] tabular-nums text-tertiary">
+          <span ref={elapsedRef}>0:00</span>
+          <span
+            ref={mixLabelRef}
+            className="pointer-events-none absolute inset-x-0 text-center text-secondary opacity-0 transition-opacity"
+            aria-hidden="true"
+          >
+            Mixing
+          </span>
+          <span ref={remainingRef}>-0:00</span>
+        </div>
+      )}
     </div>
   );
 }

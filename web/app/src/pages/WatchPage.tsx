@@ -1,5 +1,5 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, Pause, PictureInPicture2, Play } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, Pause, PictureInPicture2, Play, RotateCcw, RotateCw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
@@ -7,7 +7,9 @@ import { VideoSurface } from '@/components/music/VideoSurface';
 import { playTrack } from '@/components/music/play';
 import { useYouTubeWatchInfo } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
-import { usePlayer } from '@/state/player';
+import { WaveformScrubber } from '@/shell/WaveformScrubber';
+import { clock } from '@/shell/useScrubber';
+import { getAudio, getPlayhead, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { togglePictureInPicture, useHasVideo } from '@/state/video';
 
@@ -27,8 +29,38 @@ export default function WatchPage() {
 
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
+  const muted = usePlayer((s) => s.muted);
   const videoAvailable = useHasVideo(id ?? nowPlaying?.videoId);
   const watchInfo = useYouTubeWatchInfo(id);
+  const timeRef = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    const tick = () => {
+      const audio = getAudio();
+      const head = getPlayhead();
+      const cur = head?.sec ?? audio?.currentTime ?? 0;
+      const dur = audio && Number.isFinite(audio.duration) ? audio.duration : (nowPlaying?.durationSec ?? 0);
+      if (timeRef.current) {
+        timeRef.current.textContent = `${clock(cur)} / ${clock(dur)}`;
+      }
+      if (!head?.paused) frame = requestAnimationFrame(tick);
+    };
+    tick();
+    const audio = getAudio();
+    audio?.addEventListener('timeupdate', tick);
+    audio?.addEventListener('seeked', tick);
+    return () => {
+      cancelAnimationFrame(frame);
+      audio?.removeEventListener('timeupdate', tick);
+      audio?.removeEventListener('seeked', tick);
+    };
+  }, [playing, nowPlaying?.videoId, nowPlaying?.durationSec]);
+
+  const seekBy = (delta: number) => {
+    const cur = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
+    usePlayer.getState().seek(Math.max(0, cur + delta));
+  };
 
   // If user navigated directly to /watch/:id, start playing it when metadata arrives
   useEffect(() => {
@@ -110,17 +142,129 @@ export default function WatchPage() {
                 className="size-full object-contain"
               />
             )}
-            <button
-              type="button"
-              aria-label={playing ? 'Pause' : 'Play'}
-              onClick={(e) => {
-                e.stopPropagation();
-                usePlayer.getState().togglePlay();
-              }}
-              className="absolute right-3 bottom-3 grid size-10 place-items-center rounded-xl bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100"
+            <div
+              className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
+                playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+              }`}
             >
-              {playing ? <Pause size={18} /> : <Play size={18} />}
-            </button>
+              <button
+                type="button"
+                aria-label="Seek back 10 seconds"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  seekBy(-10);
+                }}
+                className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+              >
+                <RotateCcw size={18} />
+                <span className="absolute text-[8px] font-bold">10</span>
+              </button>
+              <button
+                type="button"
+                aria-label={playing ? 'Pause' : 'Play'}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  usePlayer.getState().togglePlay();
+                }}
+                className="pointer-events-auto grid size-13 place-items-center rounded-full bg-black/65 text-white backdrop-blur-md transition hover:bg-black/85 active:scale-95"
+              >
+                {playing ? <Pause size={24} /> : <Play size={24} className="translate-x-0.5" />}
+              </button>
+              <button
+                type="button"
+                aria-label="Seek forward 10 seconds"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  seekBy(10);
+                }}
+                className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+              >
+                <RotateCw size={18} />
+                <span className="absolute text-[8px] font-bold">10</span>
+              </button>
+            </div>
+
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pt-5 pb-1.5 transition-opacity duration-150 ${
+                playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+              }`}
+            >
+              <WaveformScrubber compact liveSync={false} className="w-full" />
+              <div className="flex items-center justify-between gap-2 text-white">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Previous"
+                    onClick={() => usePlayer.getState().previous()}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <SkipBack size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Back 10s"
+                    onClick={() => seekBy(-10)}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <RotateCcw size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={playing ? 'Pause' : 'Play'}
+                    onClick={() => usePlayer.getState().togglePlay()}
+                    className="grid size-7 place-items-center rounded-lg text-white hover:bg-white/15"
+                  >
+                    {playing ? <Pause size={15} /> : <Play size={15} />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Forward 10s"
+                    onClick={() => seekBy(10)}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <RotateCw size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next"
+                    onClick={() => usePlayer.getState().next()}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <SkipForward size={15} />
+                  </button>
+                  <span ref={timeRef} className="ml-1.5 text-[11px] font-medium tabular-nums text-white/90">
+                    0:00 / 0:00
+                  </span>
+                </div>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label={muted ? 'Unmute' : 'Mute'}
+                    onClick={() => usePlayer.getState().toggleMute()}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Picture-in-Picture"
+                    onClick={() => void togglePictureInPicture()}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <PictureInPicture2 size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Theater"
+                    onClick={() => useUi.getState().setFullScreen(true)}
+                    className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                  >
+                    <Maximize2 size={15} />
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
 
           <div className="flex flex-col gap-2">
