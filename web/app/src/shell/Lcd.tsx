@@ -14,7 +14,6 @@ import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { albumPageFor, artistPageFor } from './nowPlayingLinks';
 import { MixWindowHighlight } from './NerdStats';
-import { WaveformScrubber } from './WaveformScrubber';
 import { clock, useScrubber } from './useScrubber';
 
 // The title and each artist: plain until hovered, then underlined on their own.
@@ -283,7 +282,6 @@ const time =
  * shows the times; pressing or dragging on the line seeks.
  */
 function Progress() {
-  const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const { bar, elapsed, remaining, dragging, handlers } = useScrubber();
   return (
     // The hit area: taller than the 2px line it carries.
@@ -291,23 +289,17 @@ function Progress() {
       className="group/scrub absolute inset-x-0 bottom-0 h-3.5 cursor-pointer touch-none"
       data-scrubber
       data-dragging={dragging || undefined}
-      {...(waveformScrubber ? {} : handlers)}
+      {...handlers}
     >
       <span ref={elapsed} className={`${time} left-0`} />
       <span ref={remaining} className={`${time} right-0`} />
-      {waveformScrubber ? (
-        <div className="absolute inset-x-0 bottom-0 px-0.5">
-          <WaveformScrubber compact liveSync={false} />
-        </div>
-      ) : (
-        <div
-          className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
-          aria-hidden="true"
-        >
-          <MixWindowHighlight />
-          <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
-        </div>
-      )}
+      <div
+        className="absolute inset-x-0 bottom-1.5 h-0.5 overflow-hidden rounded-[1px] bg-quaternary transition-[height,left,right] duration-100 ease-in group-hover/scrub:bottom-[5px] group-hover/scrub:h-1 group-data-dragging/scrub:bottom-[5px] group-data-dragging/scrub:h-1"
+        aria-hidden="true"
+      >
+        <MixWindowHighlight />
+        <div ref={bar} className="relative size-full origin-left scale-x-(--progress) bg-secondary [--progress:0]" />
+      </div>
     </div>
   );
 }
