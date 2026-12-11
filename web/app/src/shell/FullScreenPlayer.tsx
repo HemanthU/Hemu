@@ -1,4 +1,4 @@
-import { Maximize, Minimize, X } from 'lucide-react';
+import { Maximize, Minimize, PictureInPicture2, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -23,7 +23,7 @@ import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { useHasVideo, useVideo } from '@/state/video';
+import { togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricsPanel } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
@@ -150,7 +150,10 @@ export function FullScreenPlayer() {
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const setFullScreen = useUi((s) => s.setFullScreen);
-  const video = useHasVideo(nowPlaying?.videoId);
+  const videoAvailable = useHasVideo(nowPlaying?.videoId);
+  const [showVideo] = useState(true);
+  const [videoNotice] = useState<string | null>(null);
+  const video = videoAvailable && showVideo;
   // The right-hand column: the lyrics, Up Next, or nothing. Lyrics toggle bottom left, Up Next bottom right.
   // A music video opens on its own, without the lyrics.
   const [panel, setPanel] = useState<'lyrics' | 'queue' | null>(() =>
@@ -248,9 +251,13 @@ export function FullScreenPlayer() {
       onKeyDown={wake}
       style={theater && playing && idle ? { cursor: 'none' } : undefined}
     >
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing} />
+      {/* Held still under a music video on its own, which covers it. */}
+      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing && !theater} />
       {theater && (
-        <div className="absolute inset-0 animate-fade-in bg-black">
+        <div
+          className="absolute inset-0 animate-fade-in bg-black"
+          onClick={() => usePlayer.getState().togglePlay()}
+        >
           <VideoSurface fit="contain" className="size-full" />
         </div>
       )}
@@ -258,9 +265,24 @@ export function FullScreenPlayer() {
       <button ref={close} className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
         <X size={20} />
       </button>
-      {/* The music video's quality, just inside the full-screen button. */}
+      {videoNotice && (
+        <div className="pointer-events-none absolute top-4 left-1/2 z-2 -translate-x-1/2 rounded-full bg-black/75 px-3.5 py-1.5 text-xs text-white backdrop-blur-md">
+          {videoNotice}
+        </div>
+      )}
+      {/* The music video's quality and PiP, just inside the full-screen button. */}
       {video && (
-        <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
+        <>
+          <button
+            className={`${corner} top-4 ${document.fullscreenEnabled ? 'right-34' : 'right-24'}`}
+            aria-label="Picture-in-Picture"
+            title="Picture-in-Picture (P)"
+            onClick={() => void togglePictureInPicture()}
+          >
+            <PictureInPicture2 size={17} />
+          </button>
+          <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
+        </>
       )}
       {document.fullscreenEnabled && (
         <button
@@ -320,8 +342,8 @@ export function FullScreenPlayer() {
                 />
               </>
             )}
-            {/* Apple's motion artwork, over the cover once it's playing. */}
-            {motion && (
+            {/* Apple's motion artwork, over the cover once it's playing; not under a music video, which covers it. */}
+            {motion && !video && (
               <MotionArtwork
                 key={motion.url}
                 motion={motion}

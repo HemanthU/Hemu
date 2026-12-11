@@ -1,0 +1,298 @@
+import { Flame, Play, Search } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { PageHeader } from '@/components/PageHeader';
+import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
+import { Artwork } from '@/components/music/Artwork';
+import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
+import { playTrack } from '@/components/music/play';
+import {
+  useSignedIn,
+  useYouTubeFeed,
+  useYouTubeReady,
+  useYouTubeSuggestions,
+  useYouTubeVideoSearch,
+} from '@/data/music/queries';
+import type { MusicItem } from '@/data/music/types';
+
+const CATEGORIES = ['All', 'Subscriptions', 'Shorts', 'Music', 'Gaming', 'Tech', 'Podcasts', 'Movies'] as const;
+const AUTO_SCROLL_PAGES = 3;
+
+function formatDuration(sec: number | null): string {
+  if (!sec || sec <= 0) return '';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export default function YouTubePage() {
+  const navigate = useNavigate();
+  const { missing } = useYouTubeReady();
+  const signedIn = useSignedIn();
+  const [category, setCategory] = useState<string>('All');
+  const [draft, setDraft] = useState('');
+  const [debouncedDraft, setDebouncedDraft] = useState('');
+  const [query, setQuery] = useState('');
+  const [suggestOpen, setSuggestOpen] = useState(false);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedDraft(draft.trim()), 180);
+    return () => clearTimeout(t);
+  }, [draft]);
+
+  const feed = useYouTubeFeed(category);
+  const search = useYouTubeVideoSearch(query, query.trim().length > 0);
+  const suggestions = useYouTubeSuggestions(debouncedDraft);
+  const searching = query.trim().length > 0;
+  const activeQuery = searching ? search : feed;
+
+  // Infinite scroll automatically for the first 3 pages, then show Load More button
+  useEffect(() => {
+    const el = sentinelRef.current;
+    if (!el || !activeQuery.hasNextPage || activeQuery.isFetchingNextPage) return;
+    const pagesLoaded = activeQuery.data?.pages.length ?? 0;
+    if (pagesLoaded >= AUTO_SCROLL_PAGES) return;
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void activeQuery.fetchNextPage();
+        }
+      },
+      { rootMargin: '400px' },
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [
+    activeQuery.hasNextPage,
+    activeQuery.isFetchingNextPage,
+    activeQuery.data?.pages.length,
+    activeQuery.fetchNextPage,
+  ]);
+
+  const handleOpenVideo = (item: MusicItem) => {
+    playTrack(item);
+    navigate(`/watch/${item.id}`);
+  };
+
+  if (missing) {
+    return (
+      <div className="mx-(--body-gutter) pb-24 pt-2">
+        <PageHeader title="YouTube" />
+        <NeedsExtension what="and watch YouTube videos" />
+      </div>
+    );
+  }
+
+  const videos = searching
+    ? (search.data?.pages.flatMap((p) => p.data) ?? [])
+    : (feed.data?.pages.flatMap((p) => p.data.videos) ?? []);
+  const shorts = searching ? [] : (feed.data?.pages[0]?.data.shorts ?? []);
+  const isLoading = activeQuery.isLoading;
+  const error = activeQuery.error;
+  const pagesCount = activeQuery.data?.pages.length ?? 0;
+  const suggestList = suggestions.data ?? [];
+
+  return (
+    <div className="mx-(--body-gutter) flex flex-col gap-6 pb-28 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <PageHeader title="YouTube" />
+        <div className="relative">
+          <form
+            className="flex items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setSuggestOpen(false);
+              setQuery(draft.trim());
+            }}
+          >
+            <div className="relative">
+              <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-secondary" />
+              <input
+                type="search"
+                value={draft}
+                onFocus={() => setSuggestOpen(true)}
+                onBlur={() => setTimeout(() => setSuggestOpen(false), 160)}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setDraft(val);
+                  setSuggestOpen(true);
+                  if (!val.trim()) setQuery('');
+                }}
+                placeholder="Search YouTube videos..."
+                className="w-72 rounded-xl border border-white/15 bg-white/5 py-1.5 pr-3 pl-8 text-xs text-primary outline-none placeholder:text-secondary focus:border-key max-sm:w-44"
+              />
+            </div>
+            <button
+              type="submit"
+              className="rounded-xl bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+            >
+              Search
+            </button>
+          </form>
+
+          {suggestOpen && debouncedDraft && suggestList.length > 0 && (
+            <div
+              className="absolute top-full left-0 z-30 mt-1.5 w-72 overflow-hidden rounded-xl border border-white/15 bg-surface p-1 shadow-xl backdrop-blur-xl max-sm:w-56"
+              role="listbox"
+              aria-label="YouTube search suggestions"
+            >
+              {suggestList.slice(0, 8).map((s) => (
+                <button
+                  key={s}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    setDraft(s);
+                    setQuery(s);
+                    setSuggestOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-primary hover:bg-white/10"
+                >
+                  <Search size={12} className="flex-none text-secondary" />
+                  <span className="truncate">{s}</span>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {!searching && (
+        <div className="flex flex-wrap items-center gap-2">
+          {CATEGORIES.map((cat) => (
+            <button
+              key={cat}
+              type="button"
+              onClick={() => setCategory(cat)}
+              className={`rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                category === cat
+                  ? 'bg-key text-white'
+                  : 'border border-white/15 bg-white/5 text-primary hover:bg-white/10'
+              }`}
+            >
+              {cat}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {error && (
+        <LoadError
+          error={error}
+          onRetry={() => void activeQuery.refetch()}
+        />
+      )}
+
+      {isLoading && (
+        <div className="grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1" aria-busy="true">
+          {Array.from({ length: 9 }, (_, i) => (
+            <div key={i} className="flex flex-col gap-2">
+              <SkeletonBlock aspectRatio="16 / 9" radius="var(--radius-artwork-medium)" />
+              <SkeletonLine lineHeight={18} fontSize={14} width="85%" />
+              <SkeletonLine lineHeight={14} fontSize={12} width="55%" />
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!isLoading && !error && shorts.length > 0 && (
+        <section aria-label="Shorts" className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-base font-semibold text-primary">
+            <Flame size={18} className="text-key" />
+            <span>Shorts</span>
+          </div>
+          <div className="grid grid-cols-5 gap-3 max-lg:grid-cols-3 max-sm:grid-cols-2">
+            {shorts.slice(0, 10).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleOpenVideo(item)}
+                className="group flex flex-col gap-1.5 text-left"
+              >
+                <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-quinary">
+                  <Artwork src={item.thumbnail} displayWidth={320} aspect={9 / 16} radius="12px" />
+                  <span className="absolute right-2 bottom-2 grid size-7 place-items-center rounded-xl bg-black/70 text-white opacity-0 transition-opacity group-hover:opacity-100">
+                    <Play size={13} />
+                  </span>
+                </div>
+                <div className="line-clamp-2 text-xs font-medium text-primary group-hover:underline">{item.title}</div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!isLoading && !error && videos.length > 0 && (
+        <section aria-label="YouTube Feed" className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold text-primary">
+              {searching
+                ? `Results for “${query}”`
+                : category === 'Subscriptions'
+                  ? 'Subscriptions'
+                  : signedIn
+                    ? 'Your YouTube Feed'
+                    : 'Trending Videos'}
+            </h2>
+            {!searching && !signedIn && (
+              <span className="text-xs text-secondary">Sign in to YouTube in the extension for your personal feed</span>
+            )}
+          </div>
+          <div className="grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1">
+            {videos.map((item) => {
+              const dur = formatDuration(item.durationSec);
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleOpenVideo(item)}
+                  className="group flex flex-col gap-2 text-left"
+                >
+                  <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-quinary">
+                    <Artwork src={item.thumbnail} displayWidth={480} aspect={16 / 9} radius="12px" />
+                    {dur && (
+                      <span className="absolute right-2 bottom-2 rounded-lg bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                        {dur}
+                      </span>
+                    )}
+                  </div>
+                  <div className="min-w-0 px-0.5">
+                    <div className="line-clamp-2 text-[14px] font-medium leading-snug text-primary group-hover:underline">
+                      {item.title}
+                    </div>
+                    {item.subtitle && <div className="mt-0.5 truncate text-[12px] text-secondary">{item.subtitle}</div>}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {!isLoading && !error && videos.length === 0 && shorts.length === 0 && (
+        <EmptyState title="No Videos Found" detail="Try another category or search term." />
+      )}
+
+      <div ref={sentinelRef} className="h-2" />
+
+      {!isLoading && activeQuery.hasNextPage && (pagesCount >= AUTO_SCROLL_PAGES || activeQuery.isFetchingNextPage) && (
+        <div className="flex justify-center pt-2">
+          <button
+            type="button"
+            disabled={activeQuery.isFetchingNextPage}
+            onClick={() => void activeQuery.fetchNextPage()}
+            className="rounded-xl border border-white/15 bg-white/5 px-5 py-2 text-xs font-semibold text-primary hover:bg-white/10 disabled:opacity-50"
+          >
+            {activeQuery.isFetchingNextPage ? 'Loading more…' : 'Load More'}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}

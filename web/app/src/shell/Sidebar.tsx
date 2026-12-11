@@ -1,4 +1,4 @@
-import { HardDriveDownload, ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, Settings } from 'lucide-react';
+import { HardDriveDownload, ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, PlaySquare, Radio, Settings, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -21,6 +21,7 @@ import { useSpotifyPlaylists } from '@/data/spotify/queries';
 import { useSpotifySignedIn } from '@/extension/useSpotifyAuth';
 import { useUi } from '@/state/ui';
 import { AccountButton } from './AccountButton';
+import { SidebarTooltip } from './SidebarTooltip';
 
 interface NavItem {
   to: string;
@@ -29,9 +30,12 @@ interface NavItem {
 }
 
 const PRIMARY: NavItem[] = [
-  { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/home', label: 'Home', Icon: HomeIcon },
+  { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/new', label: 'New', Icon: NewIcon },
+  { to: '/radio', label: 'Radio', Icon: ({ size, className }) => <Radio size={size ? size - 6 : 18} className={className} /> },
+  { to: '/youtube', label: 'YouTube', Icon: ({ size, className }) => <PlaySquare size={size ? size - 6 : 18} className={className} /> },
+  { to: '/smart-playlists', label: 'Smart Lists', Icon: ({ size, className }) => <Sparkles size={size ? size - 6 : 18} className={className} /> },
   { to: '/offline', label: 'Offline', Icon: ({ size, className }) => <HardDriveDownload size={size ? size - 6 : 18} className={className} /> },
 ];
 
@@ -65,15 +69,16 @@ function NavList({ items, onNavigate, collapsed }: { items: NavItem[]; onNavigat
     <ul className={list}>
       {items.map(({ to, label, Icon }) => (
         <li key={to}>
-          <PrefetchNavLink
-            to={to}
-            className={collapsed ? itemCollapsed : item}
-            onClick={onNavigate}
-            title={collapsed ? label : undefined}
-          >
-            <Icon size={24} className={icon} />
-            {!collapsed && <span className={navLabel}>{label}</span>}
-          </PrefetchNavLink>
+          <SidebarTooltip label={collapsed ? label : undefined}>
+            <PrefetchNavLink
+              to={to}
+              className={collapsed ? itemCollapsed : item}
+              onClick={onNavigate}
+            >
+              <Icon size={24} className={icon} />
+              {!collapsed && <span className={navLabel}>{label}</span>}
+            </PrefetchNavLink>
+          </SidebarTooltip>
         </li>
       ))}
     </ul>
@@ -98,29 +103,31 @@ function LibraryNav({ onNavigate, collapsed }: { onNavigate: () => void; collaps
       )}
       <ul className={list}>
         <li>
-          <PrefetchNavLink
-            to="/library/playlists"
-            className={collapsed ? itemCollapsed : item}
-            onClick={onNavigate}
-            title={collapsed ? LIBRARY_SECTIONS.playlists.title : undefined}
-          >
-            <AllPlaylistsIcon size={24} className={icon} />
-            {!collapsed && <span className={navLabel}>{LIBRARY_SECTIONS.playlists.title}</span>}
-          </PrefetchNavLink>
+          <SidebarTooltip label={collapsed ? LIBRARY_SECTIONS.playlists.title : undefined}>
+            <PrefetchNavLink
+              to="/library/playlists"
+              className={collapsed ? itemCollapsed : item}
+              onClick={onNavigate}
+            >
+              <AllPlaylistsIcon size={24} className={icon} />
+              {!collapsed && <span className={navLabel}>{LIBRARY_SECTIONS.playlists.title}</span>}
+            </PrefetchNavLink>
+          </SidebarTooltip>
         </li>
         {playlists.data?.map((playlist) => (
           <li key={playlist.id}>
-            <PrefetchNavLink
-              to={hrefFor(playlist) ?? '/library/playlists'}
-              className={collapsed ? itemCollapsed : item}
-              onClick={onNavigate}
-              title={collapsed ? playlist.title : undefined}
-            >
-              <span className={icon}>
-                <ListMusic size={17} strokeWidth={1.8} />
-              </span>
-              {!collapsed && <span className={navLabel}>{playlist.title}</span>}
-            </PrefetchNavLink>
+            <SidebarTooltip label={collapsed ? playlist.title : undefined}>
+              <PrefetchNavLink
+                to={hrefFor(playlist) ?? '/library/playlists'}
+                className={collapsed ? itemCollapsed : item}
+                onClick={onNavigate}
+              >
+                <span className={icon}>
+                  <ListMusic size={17} strokeWidth={1.8} />
+                </span>
+                {!collapsed && <span className={navLabel}>{playlist.title}</span>}
+              </PrefetchNavLink>
+            </SidebarTooltip>
           </li>
         ))}
       </ul>
@@ -140,30 +147,32 @@ function SpotifyNav({ onNavigate, collapsed }: { onNavigate: () => void; collaps
       )}
       <ul className={list}>
         <li>
-          <PrefetchNavLink
-            to="/spotify"
-            end
-            className={collapsed ? itemCollapsed : item}
-            onClick={onNavigate}
-            title={collapsed ? 'All Spotify Playlists' : undefined}
-          >
-            <AllPlaylistsIcon size={24} className={icon} />
-            {!collapsed && <span className={navLabel}>All Spotify Playlists</span>}
-          </PrefetchNavLink>
+          <SidebarTooltip label={collapsed ? 'All Spotify Playlists' : undefined}>
+            <PrefetchNavLink
+              to="/spotify"
+              end
+              className={collapsed ? itemCollapsed : item}
+              onClick={onNavigate}
+            >
+              <AllPlaylistsIcon size={24} className={icon} />
+              {!collapsed && <span className={navLabel}>All Spotify Playlists</span>}
+            </PrefetchNavLink>
+          </SidebarTooltip>
         </li>
         {playlists.data?.map((playlist) => (
           <li key={playlist.id}>
-            <PrefetchNavLink
-              to={`/spotify/playlist/${encodeURIComponent(playlist.id)}`}
-              className={collapsed ? itemCollapsed : item}
-              onClick={onNavigate}
-              title={collapsed ? playlist.name : undefined}
-            >
-              <span className={icon}>
-                <ListMusic size={17} strokeWidth={1.8} />
-              </span>
-              {!collapsed && <span className={navLabel}>{playlist.name}</span>}
-            </PrefetchNavLink>
+            <SidebarTooltip label={collapsed ? playlist.name : undefined}>
+              <PrefetchNavLink
+                to={`/spotify/playlist/${encodeURIComponent(playlist.id)}`}
+                className={collapsed ? itemCollapsed : item}
+                onClick={onNavigate}
+              >
+                <span className={icon}>
+                  <ListMusic size={17} strokeWidth={1.8} />
+                </span>
+                {!collapsed && <span className={navLabel}>{playlist.name}</span>}
+              </PrefetchNavLink>
+            </SidebarTooltip>
           </li>
         ))}
       </ul>
@@ -216,23 +225,25 @@ export function Sidebar() {
         {/* Top Header: Logo at top left corner, Fullscreen and Sidebar Collapse controls */}
         {collapsed ? (
           <div className="flex flex-col items-center gap-2.5 pt-3 pb-2 px-2">
-            <PrefetchLink
-              to="/home"
-              className="grid place-items-center rounded-[8px] p-1 hover:opacity-90 transition-opacity"
-              aria-label="TuneIN, Home"
-              title="TuneIN Home"
-              onClick={close}
-            >
-              <LogoMark size={32} className="rounded-[8px] shadow-sm flex-none" />
-            </PrefetchLink>
-            <button
-              className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors max-sm:hidden"
-              aria-label="Expand sidebar"
-              title="Expand sidebar"
-              onClick={toggleSidebar}
-            >
-              <PanelLeftOpen size={17} strokeWidth={2} />
-            </button>
+            <SidebarTooltip label="TuneIN Home" inline>
+              <PrefetchLink
+                to="/home"
+                className="grid place-items-center rounded-[8px] p-1 hover:opacity-90 transition-opacity"
+                aria-label="TuneIN, Home"
+                onClick={close}
+              >
+                <LogoMark size={32} className="rounded-[8px] shadow-sm flex-none" />
+              </PrefetchLink>
+            </SidebarTooltip>
+            <SidebarTooltip label="Expand sidebar" inline>
+              <button
+                className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors max-sm:hidden"
+                aria-label="Expand sidebar"
+                onClick={toggleSidebar}
+              >
+                <PanelLeftOpen size={17} strokeWidth={2} />
+              </button>
+            </SidebarTooltip>
           </div>
         ) : (
           <div className="flex h-16 items-center justify-between px-4 pt-2">
@@ -242,25 +253,28 @@ export function Sidebar() {
               aria-label="TuneIN, Home"
               onClick={close}
             >
+              <LogoMark size={28} className="rounded-[7px] shadow-sm flex-none" />
               <span className="type-[700_20px/24px] tracking-tight text-primary">TuneIN</span>
             </PrefetchLink>
             <div className="flex items-center gap-1">
-              <button
-                className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors"
-                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                onClick={toggleFullscreen}
-              >
-                {isFullscreen ? <Minimize size={16} strokeWidth={2} /> : <Maximize size={16} strokeWidth={2} />}
-              </button>
-              <button
-                className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors max-sm:hidden"
-                aria-label="Collapse sidebar"
-                title="Collapse sidebar"
-                onClick={toggleSidebar}
-              >
-                <PanelLeftClose size={17} strokeWidth={2} />
-              </button>
+              <SidebarTooltip label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'} inline>
+                <button
+                  className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors"
+                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  onClick={toggleFullscreen}
+                >
+                  {isFullscreen ? <Minimize size={16} strokeWidth={2} /> : <Maximize size={16} strokeWidth={2} />}
+                </button>
+              </SidebarTooltip>
+              <SidebarTooltip label="Collapse sidebar" inline>
+                <button
+                  className="grid size-8 place-items-center rounded-nav text-secondary hover:bg-quinary hover:text-primary transition-colors max-sm:hidden"
+                  aria-label="Collapse sidebar"
+                  onClick={toggleSidebar}
+                >
+                  <PanelLeftClose size={17} strokeWidth={2} />
+                </button>
+              </SidebarTooltip>
             </div>
           </div>
         )}
@@ -277,23 +291,25 @@ export function Sidebar() {
           <div className="flex flex-col items-center gap-2 pt-2 px-2 pb-4">
             <div className="flex flex-col items-center gap-1.5 rounded-pill bg-white/[0.06] border border-white/[0.08] backdrop-blur-md p-1.5 shadow-sm">
               <AccountButton collapsed />
-              <PrefetchNavLink
-                to="/settings"
-                className="grid size-8 place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors aria-[current=page]:bg-white/15 aria-[current=page]:text-primary"
-                aria-label="Settings"
-                title="Settings"
-                onClick={close}
-              >
-                <Settings size={16} strokeWidth={2} />
-              </PrefetchNavLink>
-              <button
-                className="grid size-8 place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors"
-                aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
-                onClick={toggleFullscreen}
-              >
-                {isFullscreen ? <Minimize size={15} strokeWidth={2} /> : <Maximize size={15} strokeWidth={2} />}
-              </button>
+              <SidebarTooltip label="Settings" inline>
+                <PrefetchNavLink
+                  to="/settings"
+                  className="grid size-8 place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors aria-[current=page]:bg-white/15 aria-[current=page]:text-primary"
+                  aria-label="Settings"
+                  onClick={close}
+                >
+                  <Settings size={16} strokeWidth={2} />
+                </PrefetchNavLink>
+              </SidebarTooltip>
+              <SidebarTooltip label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'} inline>
+                <button
+                  className="grid size-8 place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors"
+                  aria-label={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}
+                  onClick={toggleFullscreen}
+                >
+                  {isFullscreen ? <Minimize size={15} strokeWidth={2} /> : <Maximize size={15} strokeWidth={2} />}
+                </button>
+              </SidebarTooltip>
             </div>
           </div>
         ) : (
@@ -302,15 +318,16 @@ export function Sidebar() {
               <div className="min-w-0 flex-1">
                 <AccountButton />
               </div>
-              <PrefetchNavLink
-                to="/settings"
-                className="grid size-8 flex-none place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors aria-[current=page]:bg-white/15 aria-[current=page]:text-primary"
-                aria-label="Settings"
-                title="Settings"
-                onClick={close}
-              >
-                <Settings size={16} strokeWidth={2} />
-              </PrefetchNavLink>
+              <SidebarTooltip label="Settings" inline>
+                <PrefetchNavLink
+                  to="/settings"
+                  className="grid size-8 flex-none place-items-center rounded-full text-secondary hover:bg-white/10 hover:text-primary transition-colors aria-[current=page]:bg-white/15 aria-[current=page]:text-primary"
+                  aria-label="Settings"
+                  onClick={close}
+                >
+                  <Settings size={16} strokeWidth={2} />
+                </PrefetchNavLink>
+              </SidebarTooltip>
             </div>
           </div>
         )}

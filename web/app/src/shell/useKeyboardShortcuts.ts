@@ -1,8 +1,9 @@
 import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
-import { usePlayer } from '@/state/player';
+import { getPlayhead, usePlayer } from '@/state/player';
 import { showToast } from '@/state/toast';
 import { useUi } from '@/state/ui';
+import { togglePictureInPicture } from '@/state/video';
 
 /** Typing in a field shouldn't trigger the player. */
 function typing(target: EventTarget | null): boolean {
@@ -26,7 +27,7 @@ function focusSearch(navigate: ReturnType<typeof useNavigate>) {
 }
 
 /**
- * The web player's shortcuts, which Hemu matches (report §8): Space
+ * The web player's shortcuts, which TuneIN matches (report §8): Space
  * play/pause; ⌘/Ctrl+→ / ← next/previous; ⌘/Ctrl+↑ / ↓ volume; ⌘/Ctrl+F or
  * "/" focuses search; Esc closes the full-screen player, else the side panel.
  */
@@ -56,6 +57,12 @@ export function useKeyboardShortcuts() {
       }
       if (hasAlt) return;
 
+      if (command && (event.key === 'k' || event.key === 'K')) {
+        event.preventDefault();
+        const ui = useUi.getState();
+        ui.setCommandPaletteOpen(!ui.commandPaletteOpen);
+        return;
+      }
       if (command && (event.key === 'f' || event.key === 'F')) {
         event.preventDefault();
         return focusSearch(navigate);
@@ -66,6 +73,23 @@ export function useKeyboardShortcuts() {
         if ((event.target as HTMLElement | null)?.closest('[role="menu"], [role="listbox"], [role="option"], [role="slider"]')) return;
         event.preventDefault();
         return player.togglePlay();
+      }
+      if (!command && (event.key === 'j' || event.key === 'J')) {
+        event.preventDefault();
+        const sec = getPlayhead()?.sec ?? 0;
+        player.seek(Math.max(0, sec - 10));
+        return;
+      }
+      if (!command && (event.key === 'l' || event.key === 'L')) {
+        event.preventDefault();
+        const sec = getPlayhead()?.sec ?? 0;
+        player.seek(sec + 10);
+        return;
+      }
+      if (!command && (event.key === 'p' || event.key === 'P')) {
+        event.preventDefault();
+        void togglePictureInPicture();
+        return;
       }
       if (!command && (event.key === 'm' || event.key === 'M')) {
         event.preventDefault();
@@ -105,6 +129,12 @@ export function useKeyboardShortcuts() {
       if (event.key === '\\' && !command) {
         event.preventDefault();
         return player.setPlaybackRate(1.0);
+      }
+      if (event.key === '?' && !command) {
+        event.preventDefault();
+        const ui = useUi.getState();
+        ui.setShortcutsOpen(!ui.shortcutsOpen);
+        return;
       }
       if (event.key === 'Escape') {
         const ui = useUi.getState();

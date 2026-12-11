@@ -129,9 +129,22 @@ async function refresh(): Promise<void> {
     await shakaPlayer.load(`data:application/dash+xml;base64,${btoa(stream.manifest)}`, resumeAt, 'application/dash+xml');
     if (run !== generation) return;
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-      await new Promise<void>((resolve) => video.addEventListener('loadeddata', () => resolve(), { once: true }));
+      await new Promise<void>((resolve, reject) => {
+        const timeout = setTimeout(() => {
+          video.removeEventListener('loadeddata', onData);
+          reject(new Error('Timed out waiting for decoded video frame'));
+        }, 4000);
+        const onData = () => {
+          clearTimeout(timeout);
+          resolve();
+        };
+        video.addEventListener('loadeddata', onData, { once: true });
+      });
     }
     if (run !== generation) return;
+    if (video.videoWidth === 0 || video.videoHeight === 0) {
+      throw new Error('Video decoder produced empty frame');
+    }
     const active = shakaPlayer.getVariantTracks().find((t) => t.active);
     trackLog.i(`video: ${active?.height ?? '?'}p ${active?.videoCodec ?? ''} (${quality === 'auto' ? 'auto' : qualityLabel(quality)})`, stream.videoId);
     useVideo.setState({ videoId: stream.videoId, aspect: stream.aspect, heights: stream.heights, activeHeight: active?.height ?? null });

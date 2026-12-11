@@ -1,4 +1,4 @@
-import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, ThumbsDown, Video } from 'lucide-react';
+import { ArrowLeftRight, ChevronLeft, ChevronRight, Download, HardDriveDownload, ListEnd, ListPlus, ListStart, MoreHorizontal, Star, ThumbsDown } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator, type MenuPlacement } from '@/components/Menu';
 import {
@@ -43,7 +43,13 @@ function PlaylistChoices({ videoId, onDone, onBack }: { videoId: string; onDone:
         <MenuItem
           key={option.playlistId}
           onSelect={() => {
-            add.mutate({ playlistId: option.playlistId, videoId });
+            add.mutate(
+              { playlistId: option.playlistId, videoId },
+              {
+                onSuccess: () => showToast(`Added to "${option.title}"`, 'success'),
+                onError: (err) => showToast(err instanceof Error ? err.message : 'Could not add to playlist', 'error'),
+              },
+            );
             onDone();
           }}
         >
@@ -66,7 +72,13 @@ function AccountItems({ track, onClose, onPlaylists }: { track: Track; onClose: 
         icon={<Star size={15} fill={liked ? 'currentColor' : 'none'} />}
         disabled={status.isPending}
         onSelect={() => {
-          setLiked.mutate({ videoId: track.videoId, liked: !liked });
+          setLiked.mutate(
+            { videoId: track.videoId, liked: !liked },
+            {
+              onSuccess: () => showToast(!liked ? 'Added to Favorites' : 'Removed from Favorites', 'success'),
+              onError: (err) => showToast(err instanceof Error ? err.message : 'Could not update favorite', 'error'),
+            },
+          );
           onClose();
         }}
       >
@@ -88,12 +100,10 @@ export interface TrackVideoAction {
 function TrackMenuItems({
   track,
   onClose,
-  videoAction,
   includePlayerOptions,
 }: {
   track: Track;
   onClose: () => void;
-  videoAction?: TrackVideoAction;
   includePlayerOptions?: boolean;
 }) {
   const [view, setView] = useState<'main' | 'playlists' | 'sleep'>('main');
@@ -109,25 +119,6 @@ function TrackMenuItems({
   const disliked = useContentFilter((s) => s.dislikedIds.includes(track.videoId));
   return (
     <>
-      {videoAction && (
-        <>
-          <MenuItem
-            icon={<Video size={15} />}
-            disabled={videoAction.loading}
-            onSelect={() => {
-              videoAction.onToggle();
-              onClose();
-            }}
-          >
-            {videoAction.loading
-              ? 'Finding Music Video…'
-              : videoAction.active
-                ? 'Hide Music Video'
-                : 'Switch to Music Video'}
-          </MenuItem>
-          <MenuSeparator />
-        </>
-      )}
       <MenuItem
         icon={<ListStart size={15} />}
         onSelect={() => {
@@ -200,7 +191,22 @@ function TrackMenuItems({
           Switch Stream (Video ID)
         </MenuItem>
       )}
-      {signedIn && <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} />}
+      {signedIn ? (
+        <AccountItems track={track} onClose={onClose} onPlaylists={() => setView('playlists')} />
+      ) : (
+        <>
+          <MenuSeparator />
+          <MenuItem
+            icon={<Star size={15} />}
+            onSelect={() => {
+              onClose();
+              showToast('Sign in to YouTube Music in the TuneIN extension to Favorite or Add to Playlist', 'error', 3500);
+            }}
+          >
+            Favorite / Add to Playlist (Sign in)
+          </MenuItem>
+        </>
+      )}
       {includePlayerOptions && (
         <>
           <MenuSeparator />
@@ -259,7 +265,6 @@ export function TrackMenu({
           <TrackMenuItems
             track={track}
             onClose={close}
-            videoAction={videoAction}
             includePlayerOptions={includePlayerOptions}
           />
         </Menu>

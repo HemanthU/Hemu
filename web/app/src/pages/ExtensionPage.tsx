@@ -5,8 +5,7 @@ import { SiDiscord, SiSpotify, SiYoutubemusic } from 'react-icons/si';
 import type { Capability } from '@bitchord/shared/bridge';
 import { PageHeader } from '@/components/PageHeader';
 import { config } from '@/config';
-import { queryClient } from '@/lib/queryClient';
-import { useExtension, type ExtensionStatus, extensionQueryKey } from '@/extension/useExtension';
+import { useExtension, type ExtensionStatus } from '@/extension/useExtension';
 import { downloadUrl, useExtensionUpdate, usePublishedExtension, type PublishedExtension } from '@/extension/useExtensionUpdate';
 import { useYtAuth, type YtAuthStatus } from '@/extension/useYtAuth';
 import { PrefetchLink } from '@/components/PrefetchLink';
@@ -31,7 +30,7 @@ interface Download {
  * has loaded, the configured URLs and the unversioned names stand in.
  */
 function downloadsFor(published: PublishedExtension | null): Download[] {
-  const folder = (browser: Browser) => `hemu-extension-${browser}${published ? ` (${published.version})` : ''}`;
+  const folder = (browser: Browser) => `tunein-extension-${browser}${published ? ` (${published.version})` : ''}`;
   return [
     {
       browser: 'chrome',
@@ -40,10 +39,10 @@ function downloadsFor(published: PublishedExtension | null): Download[] {
       href: published ? downloadUrl(published.files.chrome) : config.extensionChromeUrl,
       Icon: FaChrome,
       steps: [
-        `If using TuneIN Portable, select the 'extension' folder already included in your extracted TuneIN directory. Otherwise, extract the downloaded zip to find ${folder('chrome')}.`,
-        'Open chrome://extensions (or edge://extensions) and turn on Developer mode.',
-        'Choose Load unpacked and select that extension folder (make sure it contains manifest.json).',
-        'Click "Check again" above or press Ctrl + R to refresh. (If using multiple profiles, open http://localhost:5173 in the same profile).',
+        `Extract the zip somewhere you’ll keep it. It holds one folder, ${folder('chrome')}.`,
+        'Open chrome://extensions and turn on Developer mode.',
+        'Choose Load unpacked and select that folder.',
+        'Come back to this page: the status above turns to Installed.',
       ],
       updateSteps: [
         `Extract the new zip. It holds ${folder('chrome')}.`,
@@ -129,18 +128,7 @@ export default function ExtensionPage() {
             <span>Status</span>
             <span className={settingsUi.value}>
               {status.state === 'checking' && 'Checking…'}
-              {status.state === 'missing' && (
-                <span className="inline-flex items-center gap-2">
-                  <span>Not installed</span>
-                  <button
-                    type="button"
-                    onClick={() => void queryClient.invalidateQueries({ queryKey: extensionQueryKey })}
-                    className="ml-1 rounded bg-white/10 hover:bg-white/20 px-2 py-0.5 text-xs font-medium text-neutral-200 transition active:scale-95 cursor-pointer"
-                  >
-                    Check again
-                  </button>
-                </span>
-              )}
+              {status.state === 'missing' && 'Not installed'}
               {status.state === 'present' && (
                 <>
                   <span className={settingsUi.dot} aria-hidden="true" />

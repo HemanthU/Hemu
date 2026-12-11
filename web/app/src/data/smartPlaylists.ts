@@ -201,7 +201,7 @@ export const useSmartLibrary = create<SmartLibraryState>((set, get) => ({
     try {
       const parsed = JSON.parse(jsonText) as Partial<LibrarySnapshot>;
       if (parsed.version !== 1 || !Array.isArray(parsed.smartPlaylists) || typeof parsed.playStats !== 'object') {
-        return { ok: false, error: 'Invalid Hemu library snapshot format.' };
+        return { ok: false, error: 'Invalid TuneIN library snapshot format.' };
       }
       localStorage.setItem(SMART_KEY, JSON.stringify(parsed.smartPlaylists));
       localStorage.setItem(STATS_KEY, JSON.stringify(parsed.playStats));

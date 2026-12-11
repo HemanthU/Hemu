@@ -79,10 +79,12 @@ export default function SettingsPage() {
   const playbackRate = usePlayer((s) => s.playbackRate);
   const autoUnpause = usePlayer((s) => s.autoUnpause);
   const dsp = usePlayer((s) => s.dsp);
+  const precacheCount = usePlayer((s) => s.precacheCount);
   const sleepTimerMode = usePlayer((s) => s.sleepTimerMode);
   const shareHistory = useHistorySettings((s) => s.share);
   const setShareHistory = useHistorySettings((s) => s.setShare);
-  const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setWaveformScrubber, setPlaybackRate, setAutoUnpause, setDsp, setSleepTimer } = usePlayer.getState();
+  const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setWaveformScrubber, setPlaybackRate, setAutoUnpause, setDsp, setPrecacheCount, setSleepTimer } = usePlayer.getState();
+  const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const glassMorphism = useUi((s) => s.glassMorphism);
@@ -553,6 +555,19 @@ export default function SettingsPage() {
               onChange={setSleepTimer}
             />
           </label>
+          <label className={settingsUi.controlRow}>
+            <span>Pre-Cache Upcoming Songs</span>
+            <Select<0 | 2 | 4>
+              label="Pre-Cache Upcoming Songs"
+              value={precacheCount}
+              options={[
+                { value: 0, label: 'Off' },
+                { value: 2, label: 'Next 2 songs' },
+                { value: 4, label: 'Next 4 songs' },
+              ]}
+              onChange={setPrecacheCount}
+            />
+          </label>
           <Toggle
             label="Show Stats for Nerds"
             detail="Codec, bitrate and sample rate under the artist in the full-screen player, and what Automix is doing."
@@ -632,6 +647,21 @@ export default function SettingsPage() {
             <span className={settingsUi.integrationName}>Lyric Sources Access</span>
             {present ? <LyricSourcesAccess /> : <span className={settingsUi.value}>Needs the extension</span>}
           </div>
+        </section>
+
+        <h2 className={settingsUi.sectionHeader}>Shortcuts &amp; Help</h2>
+        <section className={settingsUi.group}>
+          <button
+            type="button"
+            className={`${settingsUi.integrationPlain} ${settingsUi.linkRow}`}
+            onClick={() => setShortcutsOpen(true)}
+          >
+            <span className={settingsUi.integrationName}>Keyboard Shortcuts</span>
+            <span className={settingsUi.value}>
+              Press <kbd className="mx-1 rounded border border-white/15 bg-white/10 px-1.5 py-0.5 font-mono text-[11px] text-primary">?</kbd> anytime
+              <ChevronRight size={16} />
+            </span>
+          </button>
         </section>
       </div>
       {lyrics && (

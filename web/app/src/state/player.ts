@@ -69,6 +69,8 @@ interface Settings {
   autoUnpause: boolean;
   /** Parametric/Graphic EQ, AutoEQ profile, and dynamic range compressor. */
   dsp: DspSettings;
+  /** Number of upcoming tracks to automatically pre-cache in IndexedDB (0, 2, or 4). */
+  precacheCount: 0 | 2 | 4;
 }
 
 interface PlayerState extends Settings {
@@ -121,6 +123,7 @@ interface PlayerState extends Settings {
   setPlaybackRate: (rate: number) => void;
   setAutoUnpause: (on: boolean) => void;
   setDsp: (patch: Partial<DspSettings>) => void;
+  setPrecacheCount: (count: 0 | 2 | 4) => void;
   /** Swap the currently playing track's stream to a different videoId while preserving position. */
   switchCurrentStream: (videoId: string) => Promise<void>;
 }
@@ -128,6 +131,7 @@ interface PlayerState extends Settings {
 // ---- Settings, kept across visits ---------------------------------------------------
 
 const SETTINGS_KEY = 'bitchord:player';
+const QUEUE_SESSION_KEY = 'bitchord:queue-session';
 const DEFAULT_SETTINGS: Settings = {
   shuffle: false,
   repeat: 'off',
@@ -142,7 +146,52 @@ const DEFAULT_SETTINGS: Settings = {
   playbackRate: 1,
   autoUnpause: false,
   dsp: DEFAULT_DSP_SETTINGS,
+  precacheCount: 2,
 };
+
+interface PersistedSession {
+  queue: QueueEntry[];
+  index: number;
+  nowPlaying: NowPlaying | null;
+  positionSec: number;
+}
+
+function loadQueueSession(): PersistedSession {
+  try {
+    const raw = localStorage.getItem(QUEUE_SESSION_KEY);
+    if (!raw) return { queue: [], index: -1, nowPlaying: null, positionSec: 0 };
+    const parsed = JSON.parse(raw) as Partial<PersistedSession>;
+    const queue = Array.isArray(parsed.queue) ? parsed.queue.slice(0, 120) : [];
+    const index = typeof parsed.index === 'number' && parsed.index >= 0 && parsed.index < queue.length ? parsed.index : -1;
+    const nowPlaying = index >= 0 ? (parsed.nowPlaying ?? null) : null;
+    const positionSec = typeof parsed.positionSec === 'number' && Number.isFinite(parsed.positionSec) && parsed.positionSec > 0 ? parsed.positionSec : 0;
+    return { queue, index, nowPlaying, positionSec };
+  } catch {
+    return { queue: [], index: -1, nowPlaying: null, positionSec: 0 };
+  }
+}
+
+function saveQueueSession(queue: QueueEntry[], index: number, nowPlaying: NowPlaying | null, positionSec: number) {
+  try {
+    if (queue.length === 0 || index < 0 || !nowPlaying) {
+      localStorage.removeItem(QUEUE_SESSION_KEY);
+      return;
+    }
+    localStorage.setItem(
+      QUEUE_SESSION_KEY,
+      JSON.stringify({
+        queue: queue.slice(0, 120),
+        index,
+        nowPlaying,
+        positionSec: Number.isFinite(positionSec) && positionSec > 0 ? Math.floor(positionSec) : 0,
+      }),
+    );
+  } catch {}
+}
+
+const initialSession = loadQueueSession();
+let restoredStartSec = initialSession.positionSec;
+let lastSavedSessionAt = 0;
 
 function loadSettings(): Settings {
   try {
@@ -158,10 +207,10 @@ function loadSettings(): Settings {
 }
 
 function saveSettings(state: Settings) {
-  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp } = state;
+  const { shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp, precacheCount } = state;
   localStorage.setItem(
     SETTINGS_KEY,
-    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp }),
+    JSON.stringify({ shuffle, repeat, autoplay, volume, muted, crossfadeSec, automix, automixBars, showNerdStats, waveformScrubber, playbackRate, autoUnpause, dsp, precacheCount }),
   );
 }
 
@@ -478,10 +527,10 @@ let canonical: Map<string, number> | null = null;
 
 export const usePlayer = create<PlayerState>()((set, get) => ({
   ...loadSettings(),
-  queue: [],
-  index: -1,
-  nowPlaying: null,
-  status: 'idle',
+  queue: initialSession.queue,
+  index: initialSession.index,
+  nowPlaying: initialSession.nowPlaying,
+  status: initialSession.nowPlaying ? 'paused' : 'idle',
   error: null,
   deck: 0,
   automixState: null,
@@ -623,8 +672,10 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     if (partyHooks?.onLockedTransport(resuming)) return;
     if (!audio || status === 'error') {
       userPaused = false;
+      const resumeAt = audio?.currentTime ?? restoredStartSec;
+      restoredStartSec = 0;
       // A stopped or failed track starts again from where it was.
-      void startAt(index, { startSec: audio?.currentTime ?? 0 });
+      void startAt(index, { startSec: resumeAt });
     } else if (audio.paused) {
       userPaused = false;
       // In a party, a resume waits for the instant the server schedules for everyone.
@@ -735,6 +786,12 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
     saveSettings(get());
   },
 
+  setPrecacheCount(precacheCount) {
+    set({ precacheCount });
+    saveSettings(get());
+    if (precacheCount > 0) void precacheUpcoming();
+  },
+
   setAutoUnpause(autoUnpause) {
     set({ autoUnpause });
     saveSettings(get());
@@ -789,6 +846,7 @@ function insertUser(tracks: Track[], source: QueueSource | null, isNext: boolean
 
 /** Loads queue[at] into the deck in front and plays it. `auto` marks a move the player made on its own. */
 async function startAt(at: number, { startSec = 0, auto = false, autoplay = true } = {}): Promise<void> {
+  restoredStartSec = 0;
   const state = usePlayer.getState();
   const entry = state.queue[at];
   if (!entry) return;
@@ -800,7 +858,7 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
       index: at,
       nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
       status: 'error',
-      error: 'YouTube playback needs the Hemu extension.',
+      error: 'YouTube playback needs the TuneIN extension.',
     });
     return;
   }
@@ -891,6 +949,43 @@ async function advance(auto: boolean): Promise<void> {
   await startAt(plan.index, { auto });
 }
 
+let precacheToken = 0;
+const precachingIds = new Set<string>();
+
+async function precacheUpcoming() {
+  const { queue, index, precacheCount } = usePlayer.getState();
+  if (precacheCount <= 0 || index < 0) return;
+  const token = ++precacheToken;
+  const upcoming = queue.slice(index + 1, index + 1 + precacheCount);
+  if (upcoming.length === 0) return;
+  try {
+    const { getOfflineTrack, cacheAndDownloadTrack } = await import('@/playback/offlineCache');
+    for (const entry of upcoming) {
+      if (token !== precacheToken) return;
+      const id = entry.track.videoId;
+      if (precachingIds.has(id)) continue;
+      const existing = await getOfflineTrack(id);
+      if (existing || token !== precacheToken) continue;
+      precachingIds.add(id);
+      try {
+        await cacheAndDownloadTrack(
+          id,
+          {
+            title: entry.track.title,
+            artist: entry.track.artists.map((a) => a.name).join(', '),
+            artworkUrl: entry.track.thumbnail,
+          },
+          false,
+        );
+      } catch {
+        // Best-effort background cache; playback still falls back to streaming.
+      } finally {
+        precachingIds.delete(id);
+      }
+    }
+  } catch {}
+}
+
 /** Once a track is under way: prune hand-queued tracks already played, and top up AutoPlay. */
 function afterTrackStarted() {
   const { queue, index } = usePlayer.getState();
@@ -902,6 +997,7 @@ function afterTrackStarted() {
     });
   }
   void refillAutoplay();
+  void precacheUpcoming();
 }
 
 // ---- AutoPlay ---------------------------------------------------------------------
@@ -1212,6 +1308,12 @@ function bindElement(deck: Deck, n: number) {
     if (!inFront()) return;
     maybeCrossfade();
     ensureAutoplay();
+    const now = Date.now();
+    if (now - lastSavedSessionAt > 4000) {
+      lastSavedSessionAt = now;
+      const s = usePlayer.getState();
+      saveQueueSession(s.queue, s.index, s.nowPlaying, element.currentTime);
+    }
   });
   for (const event of ['durationchange', 'ratechange', 'seeked'] as const) {
     element.addEventListener(event, () => {
@@ -1319,3 +1421,23 @@ export const partyPlayer = {
     usePlayer.setState({ queue: [...queue.slice(0, index + 1), ...tracks.map((t, i) => asEntry(t, tiers[i] ?? 'user', PARTY_SOURCE))] });
   },
 };
+
+if (typeof window !== 'undefined') {
+  let prevQueue = usePlayer.getState().queue;
+  let prevIndex = usePlayer.getState().index;
+  let prevNowPlaying = usePlayer.getState().nowPlaying;
+  usePlayer.subscribe((state) => {
+    if (state.queue !== prevQueue || state.index !== prevIndex || state.nowPlaying !== prevNowPlaying) {
+      prevQueue = state.queue;
+      prevIndex = state.index;
+      prevNowPlaying = state.nowPlaying;
+      saveQueueSession(state.queue, state.index, state.nowPlaying, getPlayhead()?.sec ?? restoredStartSec);
+    }
+  });
+  if (typeof window.addEventListener === 'function') {
+    window.addEventListener('pagehide', () => {
+      const state = usePlayer.getState();
+      saveQueueSession(state.queue, state.index, state.nowPlaying, getPlayhead()?.sec ?? restoredStartSec);
+    });
+  }
+}

@@ -17,6 +17,7 @@ import {
 } from './mappers';
 import type {
   AlbumPage,
+  ArtistRef,
   MusicItem,
   ArtistPage,
   BrowseLink,
@@ -83,12 +84,549 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
   return mapSearch(await yt.music.search(query));
 }
 
+/** Regular YouTube (`youtube.com`) video search with continuation support. */
+export async function searchYouTubeVideosPaged(query: string): Promise<Paged<MusicItem[]>> {
+  const yt = await getMusicClient();
+  const first = await yt.search(query, { type: 'video' });
+  const mapPage = (page: { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> }): Paged<MusicItem[]> => {
+    const out: MusicItem[] = [];
+    for (const raw of page.videos ?? []) {
+      const mapped = mapYouTubeVideoNode(raw);
+      if (mapped) out.push(mapped);
+    }
+    return {
+      data: out,
+      next:
+        page.has_continuation && page.getContinuation
+          ? () =>
+              orEnd(
+                async () => mapPage((await page.getContinuation!()) as typeof page),
+                [],
+              )
+          : null,
+    };
+  };
+  return mapPage(first as unknown as { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> });
+}
+
+/** Regular YouTube (`youtube.com`) video search (first page). */
+export async function searchYouTubeVideos(query: string): Promise<MusicItem[]> {
+  return (await searchYouTubeVideosPaged(query)).data;
+}
+
+/** Regular YouTube autocomplete search suggestions. */
+export async function fetchYouTubeSuggestions(query: string): Promise<string[]> {
+  if (!query.trim()) return [];
+  const yt = await getInnertube();
+  const list = await yt.getSearchSuggestions(query);
+  return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string' && s.trim().length > 0) : [];
+}
+
+export interface YouTubeFeedData {
+  videos: MusicItem[];
+  shorts: MusicItem[];
+}
+
+function parseDurationClock(text: string | undefined): number | null {
+  if (!text) return null;
+  const parts = text.trim().split(':').map((p) => Number(p));
+  if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
+function bestThumbUrl(list: { url?: string; width?: number }[] | undefined): string | undefined {
+  if (!list || list.length === 0) return undefined;
+  let best = list[0];
+  for (const item of list) {
+    if ((item.width ?? 0) >= (best?.width ?? 0) && item.url) best = item;
+  }
+  return best?.url ?? list[0]?.url;
+}
+
+export function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
+  const v = raw as {
+    type?: string;
+    id?: string;
+    video_id?: string;
+    videoId?: string;
+    content_id?: string;
+    content_type?: string;
+    title?: { toString?: () => string; text?: string } | string;
+    accessibility_text?: string;
+    author?: { id?: string; name?: string };
+    duration?: { seconds?: number; text?: string };
+    view_count?: { toString?: () => string; text?: string };
+    short_view_count?: { toString?: () => string; text?: string };
+    published?: { toString?: () => string; text?: string };
+    thumbnails?: { url?: string; width?: number }[];
+    thumbnail?: { url?: string; width?: number }[];
+    entity_id?: string;
+    on_tap?: { payload?: { videoId?: string } };
+    on_tap_endpoint?: { payload?: { videoId?: string } };
+    overlay_metadata?: {
+      primary_text?: { toString?: () => string; text?: string };
+      secondary_text?: { toString?: () => string; text?: string };
+    };
+    metadata?: {
+      title?: { toString?: () => string; text?: string };
+      metadata?: {
+        metadata_rows?: {
+          metadata_parts?: { text?: { toString?: () => string; text?: string } | null }[];
+        }[];
+      };
+    };
+    content_image?: {
+      image?: { url?: string; width?: number }[];
+      overlays?: { badges?: { text?: string }[] }[];
+    };
+  };
+
+  if (v.type === 'LockupView') {
+    const id = v.content_id;
+    if (!id || typeof id !== 'string') return null;
+    const title = v.metadata?.title?.text ?? v.metadata?.title?.toString?.() ?? '';
+    if (!title) return null;
+    const rows = v.metadata?.metadata?.metadata_rows ?? [];
+    const readPart = (part?: { text?: { toString?: () => string; text?: string } | null }) =>
+      part?.text?.text ?? part?.text?.toString?.() ?? '';
+    const authorName = readPart(rows[0]?.metadata_parts?.[0]);
+    const extraParts = [
+      ...(rows[0]?.metadata_parts?.slice(1) ?? []).map(readPart),
+      ...rows.slice(1).flatMap((r) => (r.metadata_parts ?? []).map(readPart)),
+    ].filter(Boolean);
+    const subtitle = [authorName, ...extraParts].filter(Boolean).join(' • ');
+    const thumb = bestThumbUrl(v.content_image?.image) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    let durationSec: number | null = null;
+    for (const overlay of v.content_image?.overlays ?? []) {
+      const badgeText = overlay.badges?.[0]?.text;
+      const parsed = parseDurationClock(badgeText);
+      if (parsed !== null) {
+        durationSec = parsed;
+        break;
+      }
+    }
+    return {
+      kind: 'video',
+      id,
+      title,
+      subtitle,
+      artists: authorName ? [{ name: authorName, id: null }] : [],
+      album: null,
+      thumbnail: thumb,
+      wide: true,
+      durationSec,
+      explicit: false,
+    };
+  }
+
+  if (v.type === 'ShortsLockupView') {
+    const id = v.on_tap_endpoint?.payload?.videoId ?? v.on_tap?.payload?.videoId;
+    if (!id || typeof id !== 'string') return null;
+    const title =
+      v.overlay_metadata?.primary_text?.text ??
+      v.overlay_metadata?.primary_text?.toString?.() ??
+      v.accessibility_text ??
+      '';
+    if (!title) return null;
+    const subtitle =
+      v.overlay_metadata?.secondary_text?.text ?? v.overlay_metadata?.secondary_text?.toString?.() ?? '';
+    const thumb = bestThumbUrl(v.thumbnail) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    return {
+      kind: 'video',
+      id,
+      title,
+      subtitle,
+      artists: [],
+      album: null,
+      thumbnail: thumb,
+      wide: true,
+      durationSec: null,
+      explicit: false,
+    };
+  }
+
+  const id = v.id ?? v.video_id ?? v.videoId ?? v.on_tap_endpoint?.payload?.videoId ?? v.on_tap?.payload?.videoId;
+  if (!id || typeof id !== 'string') return null;
+  const title =
+    typeof v.title === 'string'
+      ? v.title
+      : (v.title?.text ?? v.title?.toString?.() ?? v.accessibility_text ?? '');
+  if (!title) return null;
+  const authorName = v.author?.name ?? '';
+  const views = v.short_view_count?.text ?? v.short_view_count?.toString?.() ?? v.view_count?.text ?? '';
+  const published = v.published?.text ?? v.published?.toString?.() ?? '';
+  const subtitle = [authorName, views, published].filter(Boolean).join(' • ');
+  const thumb = bestThumbUrl(v.thumbnails) ?? bestThumbUrl(v.thumbnail) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  return {
+    kind: 'video',
+    id,
+    title,
+    subtitle,
+    artists: authorName ? [{ name: authorName, id: v.author?.id ?? null }] : [],
+    album: null,
+    thumbnail: thumb,
+    wide: true,
+    durationSec: typeof v.duration?.seconds === 'number' ? v.duration.seconds : null,
+    explicit: false,
+  };
+}
+
+/** Fetches signed-in YouTube Home Feed (videos + Shorts) with continuation, or category search. */
+export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeFeedData>> {
+  const yt = await getMusicClient();
+  const videos: MusicItem[] = [];
+  const shorts: MusicItem[] = [];
+  const seen = new Set<string>();
+
+  if (category === 'Subscriptions') {
+    type SubsPage = { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> } | null;
+    let subsPage = null as SubsPage;
+    try {
+      const subs = await yt.getSubscriptionsFeed();
+      subsPage = subs as unknown as typeof subsPage;
+      for (const raw of subs.videos ?? []) {
+        const node = raw as { type?: string; content_type?: string };
+        const mapped = mapYouTubeVideoNode(raw);
+        if (!mapped || seen.has(mapped.id)) continue;
+        seen.add(mapped.id);
+        if (
+          node.type === 'ShortsLockupView' ||
+          node.type === 'ReelItem' ||
+          (node.type === 'LockupView' && node.content_type === 'SHORT')
+        ) {
+          shorts.push(mapped);
+        } else {
+          videos.push(mapped);
+        }
+      }
+    } catch (err) {
+      console.warn('[YouTubeFeed] getSubscriptionsFeed failed:', err);
+    }
+
+    const mapSubsContinuation = (p: typeof subsPage): Paged<YouTubeFeedData> => {
+      const nextVideos: MusicItem[] = [];
+      for (const raw of p?.videos ?? []) {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          nextVideos.push(mapped);
+        }
+      }
+      return {
+        data: { videos: nextVideos, shorts: [] },
+        next:
+          p?.has_continuation && p.getContinuation
+            ? () => orEnd(async () => mapSubsContinuation((await p.getContinuation!()) as typeof subsPage), { videos: [], shorts: [] })
+            : null,
+      };
+    };
+
+    return {
+      data: { videos, shorts },
+      next:
+        subsPage?.has_continuation && subsPage.getContinuation
+          ? () => orEnd(async () => mapSubsContinuation((await subsPage!.getContinuation!()) as typeof subsPage), { videos: [], shorts: [] })
+          : null,
+    };
+  }
+
+  if (category !== 'All') {
+    const query = category === 'Shorts' ? 'youtube shorts trending' : `${category} trending videos`;
+    const paged = await searchYouTubeVideosPaged(query);
+    const wrap = (p: Paged<MusicItem[]>): Paged<YouTubeFeedData> => ({
+      data: category === 'Shorts' ? { videos: [], shorts: p.data } : { videos: p.data, shorts: [] },
+      next: p.next ? () => p.next!().then(wrap) : null,
+    });
+    return wrap(paged);
+  }
+
+  type HomeFeedPage = { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> } | null;
+  let homePage = null as HomeFeedPage;
+  try {
+    const home = await yt.getHomeFeed();
+    homePage = home as unknown as typeof homePage;
+    for (const raw of home.videos ?? []) {
+      const node = raw as { type?: string; content_type?: string };
+      if (
+        node.type === 'ShortsLockupView' ||
+        node.type === 'ReelItem' ||
+        (node.type === 'LockupView' && node.content_type === 'SHORT')
+      ) {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          shorts.push(mapped);
+        }
+      } else {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          videos.push(mapped);
+        }
+      }
+    }
+  } catch (err) {
+    // Fallback to general YouTube video search when signed-out home feed is unavailable
+    console.warn('[YouTubeFeed] getHomeFeed failed:', err);
+  }
+
+  if (videos.length === 0) {
+    const paged = await searchYouTubeVideosPaged('trending music videos 2026');
+    videos.push(...paged.data);
+    if (shorts.length === 0) {
+      const shortFallback = await searchYouTubeVideos('trending shorts');
+      shorts.push(...shortFallback.slice(0, 10));
+    }
+    const wrap = (p: Paged<MusicItem[]>): Paged<YouTubeFeedData> => ({
+      data: { videos: p.data, shorts: [] },
+      next: p.next ? () => p.next!().then(wrap) : null,
+    });
+    return {
+      data: { videos, shorts },
+      next: paged.next ? () => paged.next!().then(wrap) : null,
+    };
+  }
+
+  if (shorts.length === 0) {
+    const shortFallback = await searchYouTubeVideos('trending shorts');
+    shorts.push(...shortFallback.slice(0, 10));
+  }
+
+  const mapContinuation = (p: typeof homePage): Paged<YouTubeFeedData> => {
+    const nextVideos: MusicItem[] = [];
+    for (const raw of p?.videos ?? []) {
+      const mapped = mapYouTubeVideoNode(raw);
+      if (mapped && !seen.has(mapped.id)) {
+        seen.add(mapped.id);
+        nextVideos.push(mapped);
+      }
+    }
+    return {
+      data: { videos: nextVideos, shorts: [] },
+      next:
+        p?.has_continuation && p.getContinuation
+          ? () => orEnd(async () => mapContinuation((await p.getContinuation!()) as typeof homePage), { videos: [], shorts: [] })
+          : null,
+    };
+  };
+
+  return {
+    data: { videos, shorts },
+    next:
+      homePage?.has_continuation && homePage.getContinuation
+        ? () => orEnd(async () => mapContinuation((await homePage!.getContinuation!()) as typeof homePage), { videos: [], shorts: [] })
+        : null,
+  };
+}
+
+export interface YouTubeWatchInfo {
+  videoId: string;
+  title: string;
+  channel: string;
+  viewCount: string;
+  description: string;
+  related: MusicItem[];
+}
+
+/** Fetches YouTube watch metadata (description, channel, views) + related ("Up Next") videos. */
+export async function fetchYouTubeWatchInfo(videoId: string): Promise<YouTubeWatchInfo> {
+  const yt = await getInnertube();
+  const info = await yt.getInfo(videoId);
+  const basic = info.basic_info as {
+    title?: string;
+    author?: string;
+    view_count?: number;
+    short_description?: string;
+  };
+  const related: MusicItem[] = [];
+  const seen = new Set<string>([videoId]);
+  const feed = (info as { watch_next_feed?: unknown[] }).watch_next_feed ?? [];
+  for (const raw of feed) {
+    const mapped = mapYouTubeVideoNode(raw);
+    if (mapped && !seen.has(mapped.id)) {
+      seen.add(mapped.id);
+      related.push(mapped);
+    }
+  }
+  const views =
+    typeof basic.view_count === 'number' && basic.view_count > 0
+      ? `${basic.view_count.toLocaleString()} views`
+      : '';
+  return {
+    videoId,
+    title: basic.title ?? '',
+    channel: basic.author ?? '',
+    viewCount: views,
+    description: basic.short_description ?? '',
+    related,
+  };
+}
+
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
 export async function searchSongs(query: string): Promise<Track[]> {
   const yt = await getMusicClient();
   const search = await yt.music.search(query, { type: 'song' });
   const shelf = search.songs ?? search.contents?.find((c) => c.type === 'MusicShelf');
   return mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
+}
+
+export interface VideoCandidate {
+  videoId: string;
+  title: string;
+  artists: ArtistRef[];
+  durationSec: number | null;
+}
+
+/** Searches YouTube Music's Videos shelf (with mixed-search fallback) for [query]. */
+export async function searchVideos(query: string): Promise<VideoCandidate[]> {
+  const yt = await getMusicClient();
+  const search = await yt.music.search(query, { type: 'video' });
+  const shelf = search.videos ?? search.contents?.find((c) => c.type === 'MusicShelf');
+  const direct = mapPlaylistTracks((shelf as { contents?: readonly unknown[] } | undefined)?.contents ?? []);
+  if (direct.length > 0) return direct;
+  const mixed = await fetchSearch(query);
+  return mixed.videos
+    .filter((v): v is Extract<(typeof mixed.videos)[number], { id: string }> => v.kind === 'video' && !!v.id)
+    .map((v) => ({
+      videoId: v.id,
+      title: v.title,
+      artists: v.artists,
+      durationSec: v.durationSec,
+    }));
+}
+
+const TITLE_NOISE_RE = /\s*[\[(](?:official\s+)?(?:audio|lyrical?|lyrics|visualizer|topic|from\s+["'][^"']+["'])[\])]/gi;
+const OFFICIAL_VIDEO_RE = /\b(official\s*(music\s*)?video|music\s*video|video\s*song|full\s*video|official\s*mv|\bmv\b)\b/i;
+const UNWANTED_VIDEO_RE = /\b(cover|reaction|slowed|reverb|8d|karaoke|instrumental|tutorial|shorts?|whatsapp\s*status|status|mashup|lofi|lo-fi|nightcore|sped\s*up)\b/i;
+const OFFICIAL_LABEL_RE = /\b(vevo|t-series|sony\s*music|zee\s*music|tips|yrf|saregama|universal|warner|atlantic|columbia|records|music)\b/i;
+
+function normalizeMatchText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(TITLE_NOISE_RE, ' ')
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/**
+ * Searches YouTube for the official music video matching [track], filtering by
+ * channel/artist, clean title similarity, official-video signals, and duration.
+ */
+export async function findBestMusicVideo(track: {
+  videoId: string;
+  title: string;
+  artist: string;
+  artists?: ArtistRef[];
+  durationSec?: number | null;
+}): Promise<string | null> {
+  const cleanTitle = track.title.replace(TITLE_NOISE_RE, '').trim() || track.title;
+  const primaryArtist = (track.artists?.[0]?.name ?? track.artist.split(/[,&]/)[0] ?? '')
+    .replace(/\s*-\s*Topic$/i, '')
+    .trim();
+  const baseQuery = `${cleanTitle} ${primaryArtist}`.trim();
+  if (!baseQuery) return null;
+
+  const [officialHits, plainHits] = await Promise.all([
+    searchVideos(`${baseQuery} official video`).catch(() => [] as VideoCandidate[]),
+    searchVideos(baseQuery).catch(() => [] as VideoCandidate[]),
+  ]);
+
+  const seen = new Set<string>();
+  const candidates = [...officialHits, ...plainHits].filter((c) => {
+    if (!c.videoId || c.videoId === track.videoId || seen.has(c.videoId)) return false;
+    seen.add(c.videoId);
+    return true;
+  });
+  if (candidates.length === 0) return null;
+
+  const targetTitleTokens = new Set(normalizeMatchText(cleanTitle).split(' ').filter((t) => t.length > 1));
+  const targetArtistIds = new Set((track.artists ?? []).map((a) => a.id).filter((id): id is string => !!id));
+  const targetArtistNames = [
+    ...(track.artists ?? []).map((a) => normalizeMatchText(a.name.replace(/\s*-\s*Topic$/i, ''))),
+    ...track.artist.split(/[,&]/).map((a) => normalizeMatchText(a.replace(/\s*-\s*Topic$/i, ''))),
+  ].filter(Boolean);
+
+  // Also check the primary artist's own YouTube Music Videos shelf when we have their channel ID.
+  const primaryArtistId = track.artists?.[0]?.id;
+  if (primaryArtistId) {
+    try {
+      const artistPage = await fetchArtist(primaryArtistId);
+      for (const shelf of artistPage.shelves) {
+        for (const v of shelf.items) {
+          if (v.kind === 'video' && v.id && v.id !== track.videoId && !seen.has(v.id)) {
+            seen.add(v.id);
+            candidates.unshift({
+              videoId: v.id,
+              title: v.title,
+              artists: v.artists.length > 0 ? v.artists : [{ name: artistPage.name, id: primaryArtistId }],
+              durationSec: v.durationSec,
+            });
+          }
+        }
+      }
+    } catch {
+      // Artist shelf lookup is best-effort
+    }
+  }
+
+  let best: { videoId: string; score: number } | null = null;
+  for (const c of candidates) {
+    let score = 0;
+    const candTitleNorm = normalizeMatchText(c.title);
+    const candTitleTokens = new Set(candTitleNorm.split(' ').filter((t) => t.length > 1));
+
+    // 1. Channel / Artist hard filter — never pick an unrelated uploader's video
+    const candIds = c.artists.map((a) => a.id).filter((id): id is string => !!id);
+    const candNames = c.artists.map((a) => normalizeMatchText(a.name.replace(/\s*-\s*Topic$/i, '')));
+    const channelIdMatch = candIds.some((id) => targetArtistIds.has(id));
+    const artistNameMatch = candNames.some((cn) =>
+      targetArtistNames.some((tn) => cn && tn && (cn.includes(tn) || tn.includes(cn))),
+    );
+    const titleMentionsArtist = primaryArtist.length > 1 && candTitleNorm.includes(normalizeMatchText(primaryArtist));
+    const labelChannel = candNames.some((cn) => OFFICIAL_LABEL_RE.test(cn));
+
+    if (!channelIdMatch && !artistNameMatch && !(labelChannel && titleMentionsArtist)) {
+      continue;
+    }
+
+    if (channelIdMatch) score += 70;
+    else if (artistNameMatch) score += 45;
+    else score += 25;
+
+    // 2. Title overlap
+    if (targetTitleTokens.size > 0) {
+      let matched = 0;
+      for (const t of targetTitleTokens) {
+        if (candTitleTokens.has(t)) matched++;
+      }
+      const ratio = matched / targetTitleTokens.size;
+      if (ratio >= 0.8) score += 40;
+      else if (ratio >= 0.5) score += 15;
+      else continue;
+    }
+
+    // 3. Official video vs unwanted covers/reactions/slowed
+    if (OFFICIAL_VIDEO_RE.test(c.title)) score += 20;
+    const unwantedMatch = c.title.match(UNWANTED_VIDEO_RE);
+    if (unwantedMatch && !track.title.toLowerCase().includes(unwantedMatch[0].toLowerCase())) {
+      score -= 70;
+    }
+
+    // 4. Duration match
+    if (track.durationSec && track.durationSec > 0 && c.durationSec && c.durationSec > 0) {
+      const diff = Math.abs(c.durationSec - track.durationSec);
+      if (c.durationSec < 50 || diff > 90) score -= 80;
+      else if (diff <= 20) score += 35;
+      else if (diff <= 45) score += 15;
+    }
+
+    if (!best || score > best.score) {
+      best = { videoId: c.videoId, score };
+    }
+  }
+
+  return best && best.score >= 60 ? best.videoId : null;
 }
 
 export async function fetchSuggestions(input: string): Promise<Suggestions> {
