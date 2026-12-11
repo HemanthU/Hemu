@@ -246,12 +246,12 @@ export default function SearchPage() {
             setParams(p);
           }}
         />
-        <div className="flex items-center gap-1 rounded-full bg-quinary p-1 text-xs font-medium" role="tablist" aria-label="Search source">
+        <div className="flex items-center gap-1 rounded-xl border border-white/15 bg-white/5 p-1 text-xs font-semibold" role="tablist" aria-label="Search source">
           <button
             type="button"
             role="tab"
             aria-selected={mode === 'music'}
-            className={`rounded-full px-3 py-1 transition-colors ${mode === 'music' ? 'bg-key text-white' : 'text-secondary hover:text-primary'}`}
+            className={`rounded-lg px-3.5 py-1.5 transition-colors ${mode === 'music' ? 'bg-key text-white' : 'text-secondary hover:bg-white/10 hover:text-primary'}`}
             onClick={() => setMode('music')}
           >
             Music
@@ -260,7 +260,7 @@ export default function SearchPage() {
             type="button"
             role="tab"
             aria-selected={mode === 'yt'}
-            className={`rounded-full px-3 py-1 transition-colors ${mode === 'yt' ? 'bg-key text-white' : 'text-secondary hover:text-primary'}`}
+            className={`rounded-lg px-3.5 py-1.5 transition-colors ${mode === 'yt' ? 'bg-key text-white' : 'text-secondary hover:bg-white/10 hover:text-primary'}`}
             onClick={() => setMode('yt')}
           >
             YouTube Videos

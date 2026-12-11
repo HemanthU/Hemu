@@ -116,7 +116,7 @@ export default function RadioPage() {
         <button
           type="button"
           onClick={() => setAdding((v) => !v)}
-          className="inline-flex items-center gap-1.5 rounded-full bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+          className="inline-flex items-center gap-1.5 rounded-xl bg-key px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-90"
         >
           <Plus size={14} />
           Add Stream URL
@@ -185,7 +185,7 @@ export default function RadioPage() {
                     type="button"
                     aria-label={`Delete ${station.name}`}
                     onClick={() => removeCustom(station.id)}
-                    className="rounded-full p-2 text-secondary hover:bg-white/10 hover:text-red-400"
+                    className="rounded-xl p-2 text-secondary hover:bg-white/10 hover:text-red-400"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -194,7 +194,7 @@ export default function RadioPage() {
                   type="button"
                   aria-label={isPlaying ? `Pause ${station.name}` : `Play ${station.name}`}
                   onClick={() => toggleStation(station)}
-                  className="grid size-9 place-items-center rounded-full bg-key text-white hover:opacity-90"
+                  className="grid size-9 place-items-center rounded-xl bg-key text-white hover:opacity-90"
                 >
                   {isPlaying ? <Pause size={15} /> : <Play size={15} />}
                 </button>
