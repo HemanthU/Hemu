@@ -87,6 +87,8 @@ export default function SettingsPage() {
   const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   const videoCenterControls = useUi((s) => s.videoCenterControls);
   const setVideoCenterControls = useUi((s) => s.setVideoCenterControls);
+  const videoBarLayout = useUi((s) => s.videoBarLayout);
+  const setVideoBarLayout = useUi((s) => s.setVideoBarLayout);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const glassMorphism = useUi((s) => s.glassMorphism);
@@ -525,6 +527,18 @@ export default function SettingsPage() {
             checked={videoCenterControls}
             onChange={setVideoCenterControls}
           />
+          <label className={settingsUi.controlRow}>
+            <span>Video Waveform Bar</span>
+            <Select<'above' | 'inline'>
+              label="Video Waveform Bar"
+              value={videoBarLayout}
+              options={[
+                { value: 'above', label: 'Full Width (Above Controls)' },
+                { value: 'inline', label: 'Inline (Center Single Row)' },
+              ]}
+              onChange={setVideoBarLayout}
+            />
+          </label>
           <label className={settingsUi.controlRow}>
             <span>Playback Speed</span>
             <Select<number>
