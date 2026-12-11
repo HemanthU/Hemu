@@ -2,6 +2,7 @@ import { ArrowUpRight, ChevronsUpDown } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { useRefreshYtAuth, useSelectChannel, useSetConnected, useYtAuth } from '@/extension/useYtAuth';
+import { SidebarTooltip } from './SidebarTooltip';
 
 const SIGN_IN_URL = 'https://accounts.google.com/ServiceLogin?service=youtube&continue=https://music.youtube.com/';
 
@@ -41,9 +42,11 @@ export function AccountButton({ collapsed = false }: { collapsed?: boolean } = {
 
   if (!auth.browserSignedIn) {
     return collapsed ? (
-      <a className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" href={SIGN_IN_URL} target="_blank" rel="noreferrer" title="Sign In">
-        In
-      </a>
+      <SidebarTooltip label="Sign In" inline>
+        <a className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" href={SIGN_IN_URL} target="_blank" rel="noreferrer" aria-label="Sign In">
+          In
+        </a>
+      </SidebarTooltip>
     ) : (
       <a className={pill} href={SIGN_IN_URL} target="_blank" rel="noreferrer">
         Sign In
@@ -52,9 +55,11 @@ export function AccountButton({ collapsed = false }: { collapsed?: boolean } = {
   }
   if (!auth.connected) {
     return collapsed ? (
-      <button className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" onClick={() => connect.mutate(true)} disabled={connect.isPending} title="Connect YouTube Music">
-        YT
-      </button>
+      <SidebarTooltip label="Connect YouTube Music" inline>
+        <button className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" onClick={() => connect.mutate(true)} disabled={connect.isPending} aria-label="Connect YouTube Music">
+          YT
+        </button>
+      </SidebarTooltip>
     ) : (
       <button className={pill} onClick={() => connect.mutate(true)} disabled={connect.isPending}>
         Connect YouTube Music
@@ -64,18 +69,21 @@ export function AccountButton({ collapsed = false }: { collapsed?: boolean } = {
   if (!auth.active) {
     // Signed in to the browser, but the account couldn't be read (the reason is on the Extension page).
     return collapsed ? (
-      <button className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" title={auth.problem ?? undefined} onClick={() => refresh.mutate()} disabled={refresh.isPending}>
-        !
-      </button>
+      <SidebarTooltip label={auth.problem ?? 'Retry YouTube Sign-In'} inline>
+        <button className="grid size-8 place-items-center rounded-full bg-key text-white text-[11px] font-bold" onClick={() => refresh.mutate()} disabled={refresh.isPending}>
+          !
+        </button>
+      </SidebarTooltip>
     ) : (
-      <button
-        className={pill}
-        title={auth.problem ?? undefined}
-        onClick={() => refresh.mutate()}
-        disabled={refresh.isPending}
-      >
-        {refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}
-      </button>
+      <SidebarTooltip label={auth.problem ?? undefined} inline>
+        <button
+          className={pill}
+          onClick={() => refresh.mutate()}
+          disabled={refresh.isPending}
+        >
+          {refresh.isPending ? 'Reading account…' : 'Retry YouTube Sign-In'}
+        </button>
+      </SidebarTooltip>
     );
   }
   const active = auth.active;
@@ -84,15 +92,17 @@ export function AccountButton({ collapsed = false }: { collapsed?: boolean } = {
   return (
     <>
       {collapsed ? (
-        <button
-          className="grid size-8 place-items-center rounded-full transition-transform hover:scale-105"
-          aria-haspopup="menu"
-          aria-expanded={anchor !== null}
-          title={active.name}
-          onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
-        >
-          <Avatar src={active.avatarUrl} name={active.name} size={28} />
-        </button>
+        <SidebarTooltip label={active.name} inline>
+          <button
+            className="grid size-8 place-items-center rounded-full transition-transform hover:scale-105"
+            aria-haspopup="menu"
+            aria-expanded={anchor !== null}
+            aria-label={active.name}
+            onClick={(event) => setAnchor(anchor ? null : event.currentTarget)}
+          >
+            <Avatar src={active.avatarUrl} name={active.name} size={28} />
+          </button>
+        </SidebarTooltip>
       ) : (
         <button
           // Signed in: a 24px avatar and the name, opening the account menu.
