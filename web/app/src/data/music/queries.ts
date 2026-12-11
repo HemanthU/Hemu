@@ -24,8 +24,9 @@ import {
   fetchLikeStatus,
   fetchPlaylist,
   fetchYouTubeFeed,
+  fetchYouTubeSuggestions,
   fetchYouTubeWatchInfo,
-  searchYouTubeVideos,
+  searchYouTubeVideosPaged,
   fetchPlaylistOptions,
   fetchSearch,
   fetchSuggestions,
@@ -35,7 +36,7 @@ import {
   type Paged,
 } from './api';
 import { isLibrarySection, LIKED_MUSIC_PLAYLIST, type LibrarySection } from './library';
-import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, PlaylistPage, Shelf, Track } from './types';
+import type { AlbumPage, BrowseLink, BrowsePage, HeaderInfo, MusicItem, PlaylistPage, Shelf, Track } from './types';
 
 // TanStack Query for every browse request (prompt §1: caching, dedupe,
 // retries). YouTube requests need the extension, so every query waits for it;
@@ -53,10 +54,27 @@ export const categoriesQuery = () =>
   queryOptions({ queryKey: ['music', 'categories'], queryFn: fetchCategories, staleTime: 60 * 60_000 });
 export const searchQuery = (query: string) =>
   queryOptions({ queryKey: ['music', 'search', query], queryFn: () => fetchSearch(query), staleTime: STALE });
+type YtFeedPageParam = (() => Promise<Paged<import('./api').YouTubeFeedData>>) | null;
+export const youtubeFeedQuery = (category: string, signedIn: boolean) =>
+  infiniteQueryOptions({
+    queryKey: ['youtube', 'feed', category, signedIn],
+    queryFn: ({ pageParam }: { pageParam: YtFeedPageParam }) => (pageParam ? pageParam() : fetchYouTubeFeed(category)),
+    initialPageParam: null as YtFeedPageParam,
+    getNextPageParam: (last) => last.next ?? undefined,
+    staleTime: STALE,
+  });
+
+type YtVideoSearchPageParam = (() => Promise<Paged<MusicItem[]>>) | null;
 export const youtubeVideoSearchQuery = (query: string) =>
-  queryOptions({ queryKey: ['youtube', 'videos', query], queryFn: () => searchYouTubeVideos(query), staleTime: STALE });
-export const youtubeFeedQuery = (category: string) =>
-  queryOptions({ queryKey: ['youtube', 'feed', category], queryFn: () => fetchYouTubeFeed(category), staleTime: STALE });
+  infiniteQueryOptions({
+    queryKey: ['youtube', 'videos', query],
+    queryFn: ({ pageParam }: { pageParam: YtVideoSearchPageParam }) =>
+      pageParam ? pageParam() : searchYouTubeVideosPaged(query),
+    initialPageParam: null as YtVideoSearchPageParam,
+    getNextPageParam: (last) => last.next ?? undefined,
+    staleTime: STALE,
+  });
+
 export const youtubeWatchQuery = (videoId: string) =>
   queryOptions({ queryKey: ['youtube', 'watch', videoId], queryFn: () => fetchYouTubeWatchInfo(videoId), staleTime: STALE });
 export const browseQuery = (link: BrowseLink) =>
@@ -125,11 +143,21 @@ export function useSearch(query: string) {
 }
 export function useYouTubeVideoSearch(query: string, enabled = true) {
   const { ready } = useYouTubeReady();
-  return useQuery({ ...youtubeVideoSearchQuery(query), enabled: enabled && ready && query.trim().length > 0 });
+  return useInfiniteQuery({ ...youtubeVideoSearchQuery(query), enabled: enabled && ready && query.trim().length > 0 });
 }
 export function useYouTubeFeed(category: string) {
   const { ready } = useYouTubeReady();
-  return useQuery({ ...youtubeFeedQuery(category), enabled: ready });
+  const signedIn = useSignedIn();
+  return useInfiniteQuery({ ...youtubeFeedQuery(category, signedIn), enabled: ready });
+}
+export function useYouTubeSuggestions(query: string) {
+  const { ready } = useYouTubeReady();
+  return useQuery({
+    queryKey: ['youtube', 'suggestions', query],
+    queryFn: () => fetchYouTubeSuggestions(query),
+    enabled: ready && query.trim().length > 0,
+    staleTime: 60_000,
+  });
 }
 export function useYouTubeWatchInfo(videoId: string | null | undefined) {
   const { ready } = useYouTubeReady();

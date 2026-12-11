@@ -84,46 +84,42 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
   return mapSearch(await yt.music.search(query));
 }
 
-/** Regular YouTube (`youtube.com`) video search so any YouTube video can be played. */
-export async function searchYouTubeVideos(query: string): Promise<MusicItem[]> {
-  const yt = await getInnertube();
-  const res = await yt.search(query, { type: 'video' });
-  const videos = (res.videos ?? []).filter((v) => v.type === 'Video');
-  const out: MusicItem[] = [];
-  for (const raw of videos) {
-    const v = raw as {
-      id?: string;
-      video_id?: string;
-      title?: { toString?: () => string; text?: string };
-      author?: { id?: string; name?: string };
-      duration?: { seconds?: number; text?: string };
-      view_count?: { toString?: () => string; text?: string };
-      short_view_count?: { toString?: () => string; text?: string };
-      published?: { toString?: () => string; text?: string };
-      thumbnails?: { url?: string }[];
+/** Regular YouTube (`youtube.com`) video search with continuation support. */
+export async function searchYouTubeVideosPaged(query: string): Promise<Paged<MusicItem[]>> {
+  const yt = await getSignedInnertube().catch(() => getInnertube());
+  const first = await yt.search(query, { type: 'video' });
+  const mapPage = (page: { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> }): Paged<MusicItem[]> => {
+    const out: MusicItem[] = [];
+    for (const raw of page.videos ?? []) {
+      const mapped = mapYouTubeVideoNode(raw);
+      if (mapped) out.push(mapped);
+    }
+    return {
+      data: out,
+      next:
+        page.has_continuation && page.getContinuation
+          ? () =>
+              orEnd(
+                async () => mapPage((await page.getContinuation!()) as typeof page),
+                [],
+              )
+          : null,
     };
-    const id = v.id ?? v.video_id;
-    if (!id) continue;
-    const title = v.title?.text ?? v.title?.toString?.() ?? '';
-    const authorName = v.author?.name ?? '';
-    const views = v.short_view_count?.text ?? v.short_view_count?.toString?.() ?? v.view_count?.text ?? '';
-    const published = v.published?.text ?? v.published?.toString?.() ?? '';
-    const subtitle = [authorName, views, published].filter(Boolean).join(' • ');
-    const thumb = v.thumbnails?.[0]?.url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
-    out.push({
-      kind: 'video',
-      id,
-      title,
-      subtitle,
-      artists: authorName ? [{ name: authorName, id: v.author?.id ?? null }] : [],
-      album: null,
-      thumbnail: thumb,
-      wide: true,
-      durationSec: typeof v.duration?.seconds === 'number' ? v.duration.seconds : null,
-      explicit: false,
-    });
-  }
-  return out;
+  };
+  return mapPage(first as unknown as { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> });
+}
+
+/** Regular YouTube (`youtube.com`) video search (first page). */
+export async function searchYouTubeVideos(query: string): Promise<MusicItem[]> {
+  return (await searchYouTubeVideosPaged(query)).data;
+}
+
+/** Regular YouTube autocomplete search suggestions. */
+export async function fetchYouTubeSuggestions(query: string): Promise<string[]> {
+  if (!query.trim()) return [];
+  const yt = await getInnertube();
+  const list = await yt.getSearchSuggestions(query);
+  return Array.isArray(list) ? list.filter((s): s is string => typeof s === 'string' && s.trim().length > 0) : [];
 }
 
 export interface YouTubeFeedData {
@@ -175,21 +171,28 @@ function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
   };
 }
 
-/** Fetches YouTube's Home Feed (videos + Shorts) or category search fallback. */
-export async function fetchYouTubeFeed(category = 'All'): Promise<YouTubeFeedData> {
-  const yt = await getInnertube();
+/** Fetches signed-in YouTube Home Feed (videos + Shorts) with continuation, or category search. */
+export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeFeedData>> {
+  const yt = await getSignedInnertube().catch(() => getInnertube());
   const videos: MusicItem[] = [];
   const shorts: MusicItem[] = [];
   const seen = new Set<string>();
 
   if (category !== 'All') {
     const query = category === 'Shorts' ? 'youtube shorts trending' : `${category} trending videos`;
-    const list = await searchYouTubeVideos(query);
-    return category === 'Shorts' ? { videos: [], shorts: list } : { videos: list, shorts: [] };
+    const paged = await searchYouTubeVideosPaged(query);
+    const wrap = (p: Paged<MusicItem[]>): Paged<YouTubeFeedData> => ({
+      data: category === 'Shorts' ? { videos: [], shorts: p.data } : { videos: p.data, shorts: [] },
+      next: p.next ? () => p.next!().then(wrap) : null,
+    });
+    return wrap(paged);
   }
 
+  type HomeFeedPage = { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> } | null;
+  let homePage = null as HomeFeedPage;
   try {
     const home = await yt.getHomeFeed();
+    homePage = home as unknown as typeof homePage;
     for (const raw of home.videos ?? []) {
       const node = raw as { type?: string };
       if (node.type === 'ShortsLockupView' || node.type === 'ReelItem') {
@@ -207,19 +210,56 @@ export async function fetchYouTubeFeed(category = 'All'): Promise<YouTubeFeedDat
       }
     }
   } catch {
-    // Fallback to trending / popular search when signed-out home feed is empty
+    // Fallback to general YouTube video search when signed-out home feed is unavailable
   }
 
   if (videos.length === 0) {
-    const fallback = await searchYouTubeVideos('trending music videos 2026');
-    videos.push(...fallback);
+    const paged = await searchYouTubeVideosPaged('trending music videos 2026');
+    videos.push(...paged.data);
+    if (shorts.length === 0) {
+      const shortFallback = await searchYouTubeVideos('trending shorts');
+      shorts.push(...shortFallback.slice(0, 10));
+    }
+    const wrap = (p: Paged<MusicItem[]>): Paged<YouTubeFeedData> => ({
+      data: { videos: p.data, shorts: [] },
+      next: p.next ? () => p.next!().then(wrap) : null,
+    });
+    return {
+      data: { videos, shorts },
+      next: paged.next ? () => paged.next!().then(wrap) : null,
+    };
   }
+
   if (shorts.length === 0) {
     const shortFallback = await searchYouTubeVideos('trending shorts');
     shorts.push(...shortFallback.slice(0, 10));
   }
 
-  return { videos, shorts };
+  const mapContinuation = (p: typeof homePage): Paged<YouTubeFeedData> => {
+    const nextVideos: MusicItem[] = [];
+    for (const raw of p?.videos ?? []) {
+      const mapped = mapYouTubeVideoNode(raw);
+      if (mapped && !seen.has(mapped.id)) {
+        seen.add(mapped.id);
+        nextVideos.push(mapped);
+      }
+    }
+    return {
+      data: { videos: nextVideos, shorts: [] },
+      next:
+        p?.has_continuation && p.getContinuation
+          ? () => orEnd(async () => mapContinuation((await p.getContinuation!()) as typeof homePage), { videos: [], shorts: [] })
+          : null,
+    };
+  };
+
+  return {
+    data: { videos, shorts },
+    next:
+      homePage?.has_continuation && homePage.getContinuation
+        ? () => orEnd(async () => mapContinuation((await homePage!.getContinuation!()) as typeof homePage), { videos: [], shorts: [] })
+        : null,
+  };
 }
 
 export interface YouTubeWatchInfo {

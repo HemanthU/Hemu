@@ -210,7 +210,7 @@ function renderWidget(win: Window) {
   const playBtn = doc.getElementById('mw-play');
 
   const artUrl = nowPlaying?.artworkUrl || null;
-  const displayArt = artUrl || `${location.origin}/logo.png`;
+  const displayArt = artUrl ? artworkAtPixels(artUrl, 512) : `${location.origin}/logo.png`;
 
   doc.title = nowPlaying?.title ? `${nowPlaying.title} · Mini Player` : 'Mini Player';
   if (titleEl) titleEl.textContent = nowPlaying?.title || 'Nothing Playing';
@@ -307,9 +307,9 @@ export async function toggleMiniWidget(): Promise<boolean> {
         transition: background 0.45s ease;
       }
       #mw-art {
-        width: 62px;
-        height: 62px;
-        border-radius: 12px;
+        width: 82px;
+        height: 82px;
+        border-radius: 14px;
         object-fit: cover;
         flex-shrink: 0;
         background: rgba(255, 255, 255, 0.08);
