@@ -1,4 +1,4 @@
-import { HardDriveDownload, ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, Radio, Settings, Sparkles } from 'lucide-react';
+import { HardDriveDownload, ListMusic, Maximize, Minimize, PanelLeftClose, PanelLeftOpen, PlaySquare, Radio, Settings, Sparkles } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { PrefetchLink, PrefetchNavLink } from '@/components/PrefetchLink';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -29,10 +29,11 @@ interface NavItem {
 }
 
 const PRIMARY: NavItem[] = [
-  { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/home', label: 'Home', Icon: HomeIcon },
+  { to: '/search', label: 'Search', Icon: SearchIcon },
   { to: '/new', label: 'New', Icon: NewIcon },
   { to: '/radio', label: 'Radio', Icon: ({ size, className }) => <Radio size={size ? size - 6 : 18} className={className} /> },
+  { to: '/youtube', label: 'YouTube', Icon: ({ size, className }) => <PlaySquare size={size ? size - 6 : 18} className={className} /> },
   { to: '/smart-playlists', label: 'Smart Lists', Icon: ({ size, className }) => <Sparkles size={size ? size - 6 : 18} className={className} /> },
   { to: '/offline', label: 'Offline', Icon: ({ size, className }) => <HardDriveDownload size={size ? size - 6 : 18} className={className} /> },
 ];

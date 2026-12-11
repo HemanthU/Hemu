@@ -126,6 +126,102 @@ export async function searchYouTubeVideos(query: string): Promise<MusicItem[]> {
   return out;
 }
 
+export interface YouTubeFeedData {
+  videos: MusicItem[];
+  shorts: MusicItem[];
+}
+
+function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
+  const v = raw as {
+    type?: string;
+    id?: string;
+    video_id?: string;
+    videoId?: string;
+    title?: { toString?: () => string; text?: string } | string;
+    accessibility_text?: string;
+    author?: { id?: string; name?: string };
+    duration?: { seconds?: number; text?: string };
+    view_count?: { toString?: () => string; text?: string };
+    short_view_count?: { toString?: () => string; text?: string };
+    published?: { toString?: () => string; text?: string };
+    thumbnails?: { url?: string }[];
+    thumbnail?: { url?: string }[];
+    entity_id?: string;
+    on_tap?: { payload?: { videoId?: string } };
+  };
+  const id = v.id ?? v.video_id ?? v.videoId ?? v.on_tap?.payload?.videoId;
+  if (!id || typeof id !== 'string') return null;
+  const title =
+    typeof v.title === 'string'
+      ? v.title
+      : (v.title?.text ?? v.title?.toString?.() ?? v.accessibility_text ?? '');
+  if (!title) return null;
+  const authorName = v.author?.name ?? '';
+  const views = v.short_view_count?.text ?? v.short_view_count?.toString?.() ?? v.view_count?.text ?? '';
+  const published = v.published?.text ?? v.published?.toString?.() ?? '';
+  const subtitle = [authorName, views, published].filter(Boolean).join(' • ');
+  const thumb = v.thumbnails?.[0]?.url ?? v.thumbnail?.[0]?.url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  return {
+    kind: 'video',
+    id,
+    title,
+    subtitle,
+    artists: authorName ? [{ name: authorName, id: v.author?.id ?? null }] : [],
+    album: null,
+    thumbnail: thumb,
+    wide: true,
+    durationSec: typeof v.duration?.seconds === 'number' ? v.duration.seconds : null,
+    explicit: false,
+  };
+}
+
+/** Fetches YouTube's Home Feed (videos + Shorts) or category search fallback. */
+export async function fetchYouTubeFeed(category = 'All'): Promise<YouTubeFeedData> {
+  const yt = await getInnertube();
+  const videos: MusicItem[] = [];
+  const shorts: MusicItem[] = [];
+  const seen = new Set<string>();
+
+  if (category !== 'All') {
+    const query = category === 'Shorts' ? 'youtube shorts trending' : `${category} trending videos`;
+    const list = await searchYouTubeVideos(query);
+    return category === 'Shorts' ? { videos: [], shorts: list } : { videos: list, shorts: [] };
+  }
+
+  try {
+    const home = await yt.getHomeFeed();
+    for (const raw of home.videos ?? []) {
+      const node = raw as { type?: string };
+      if (node.type === 'ShortsLockupView' || node.type === 'ReelItem') {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          shorts.push(mapped);
+        }
+      } else {
+        const mapped = mapYouTubeVideoNode(raw);
+        if (mapped && !seen.has(mapped.id)) {
+          seen.add(mapped.id);
+          videos.push(mapped);
+        }
+      }
+    }
+  } catch {
+    // Fallback to trending / popular search when signed-out home feed is empty
+  }
+
+  if (videos.length === 0) {
+    const fallback = await searchYouTubeVideos('trending music videos 2026');
+    videos.push(...fallback);
+  }
+  if (shorts.length === 0) {
+    const shortFallback = await searchYouTubeVideos('trending shorts');
+    shorts.push(...shortFallback.slice(0, 10));
+  }
+
+  return { videos, shorts };
+}
+
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
 export async function searchSongs(query: string): Promise<Track[]> {
   const yt = await getMusicClient();
