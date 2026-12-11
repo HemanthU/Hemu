@@ -67,6 +67,9 @@ interface UiState {
   /** Show center -10s / Play / +10s overlay buttons on YouTube videos. */
   videoCenterControls: boolean;
   setVideoCenterControls: (enabled: boolean) => void;
+  /** Video bottom progress bar placement: 'above' (Option A) or 'inline' (Option B). */
+  videoBarLayout: 'above' | 'inline';
+  setVideoBarLayout: (layout: 'above' | 'inline') => void;
 }
 
 export const CURATED_WALLPAPERS: { id: string; name: string; preview: string; url: string }[] = [
@@ -271,6 +274,16 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem('hemu:video-center-controls', videoCenterControls ? '1' : '0');
     } catch {}
     set({ videoCenterControls });
+  },
+  videoBarLayout:
+    typeof localStorage !== 'undefined' && localStorage.getItem('hemu:video-bar-layout') === 'inline'
+      ? 'inline'
+      : 'above',
+  setVideoBarLayout: (videoBarLayout) => {
+    try {
+      localStorage.setItem('hemu:video-bar-layout', videoBarLayout);
+    } catch {}
+    set({ videoBarLayout });
   },
 }));
 

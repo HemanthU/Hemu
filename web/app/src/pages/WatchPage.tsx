@@ -93,6 +93,7 @@ export default function WatchPage() {
   const muted = usePlayer((s) => s.muted);
   const playbackRate = usePlayer((s) => s.playbackRate);
   const videoCenterControls = useUi((s) => s.videoCenterControls);
+  const videoBarLayout = useUi((s) => s.videoBarLayout);
   const heights = useVideo((s) => s.heights);
   const quality = useVideo((s) => s.quality);
   const activeHeight = useVideo((s) => s.activeHeight);
@@ -303,13 +304,19 @@ export default function WatchPage() {
 
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pt-5 pb-1.5 transition-opacity duration-150 ${
+        className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 ${
+          videoBarLayout === 'inline' ? 'pt-4 pb-1.5' : 'pt-5 pb-1.5'
+        } transition-opacity duration-150 ${
           playing && !menuOpen ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
         }`}
       >
-        <WaveformScrubber compact liveSync={false} className="w-full" />
+        <WaveformScrubber
+          compact
+          liveSync={false}
+          className={`w-full ${videoBarLayout === 'inline' ? 'hidden max-sm:block' : ''}`}
+        />
         <div className="flex items-center justify-between gap-2 text-white">
-          <div className="flex items-center gap-1">
+          <div className="flex flex-none items-center gap-1">
             <button
               type="button"
               aria-label="Previous"
@@ -355,7 +362,11 @@ export default function WatchPage() {
             </span>
           </div>
 
-          <div className="relative flex items-center gap-1">
+          {videoBarLayout === 'inline' && (
+            <WaveformScrubber compact liveSync={false} className="mx-2 min-w-[80px] flex-1 max-sm:hidden" />
+          )}
+
+          <div className="relative flex flex-none items-center gap-1">
             {/* Speed Picker */}
             <div className="relative">
               <button
