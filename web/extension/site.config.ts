@@ -6,7 +6,10 @@ const PAGES_ORIGIN = 'https://bitchord-8bw.pages.dev';
 
 /** The Vite dev server (web/app/vite.config.ts pins the port). */
 const VERCEL_ORIGIN = 'https://tunein1.vercel.app';
+const VERCEL_FALLBACK_ORIGIN = 'https://hemu-web-w9ez.vercel.app';
 const VERCEL_WEB_ORIGIN = 'https://tunein-web.vercel.app';
+const HEMU_VERCEL_ORIGIN = 'https://hemu1.vercel.app';
+const HEMU_VERCEL_WEB_ORIGIN = 'https://hemu-web.vercel.app';
 const DEV_ORIGIN = 'http://localhost:5173';
 const DEV_ORIGIN_IP = 'http://127.0.0.1:5173';
 const TUNEIN_ORIGIN = 'http://localhost:5174';
@@ -24,7 +27,7 @@ const TUNEIN_ORIGIN_IP = 'http://127.0.0.1:5174';
  */
 export const SITE_ORIGINS: string[] = (
   process.env.BITCHORD_SITE_ORIGINS ??
-  [PRODUCTION_ORIGIN, PAGES_ORIGIN, VERCEL_ORIGIN, VERCEL_WEB_ORIGIN, ...(process.env.BITCHORD_STORE_BUILD === '1' ? [] : [DEV_ORIGIN, DEV_ORIGIN_IP, TUNEIN_ORIGIN, TUNEIN_ORIGIN_IP])].join(',')
+  [PRODUCTION_ORIGIN, PAGES_ORIGIN, VERCEL_ORIGIN, VERCEL_FALLBACK_ORIGIN, VERCEL_WEB_ORIGIN, HEMU_VERCEL_ORIGIN, HEMU_VERCEL_WEB_ORIGIN, ...(process.env.BITCHORD_STORE_BUILD === '1' ? [] : [DEV_ORIGIN, DEV_ORIGIN_IP, TUNEIN_ORIGIN, TUNEIN_ORIGIN_IP])].join(',')
 )
   .split(',')
   .map((o) => o.trim().replace(/\/+$/, ''))

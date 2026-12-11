@@ -5,8 +5,7 @@ export function LogoMark({ size = 22, className }: { size?: number; className?: 
     <img
       src={logoUrl}
       alt="TuneIN"
-      width={size}
-      height={size}
+      style={{ height: size, width: 'auto' }}
       className={`rounded-[6px] object-contain flex-none ${className ?? ''}`}
     />
   );
