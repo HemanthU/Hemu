@@ -174,7 +174,7 @@ async function unload(keepPicture = false): Promise<void> {
 
 function listen(audio: HTMLAudioElement) {
   if (listening === audio) return;
-  for (const type of ['play', 'pause', 'seeked', 'ratechange'] as const) {
+  for (const type of ['play', 'pause', 'seeked', 'ratechange', 'timeupdate'] as const) {
     listening?.removeEventListener(type, sync);
     audio.addEventListener(type, sync);
   }
