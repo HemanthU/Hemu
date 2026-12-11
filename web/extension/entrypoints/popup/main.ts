@@ -193,7 +193,7 @@ function setDiscord(state: DiscordState): void {
 
 document.getElementById('version')!.textContent = `v${browser.runtime.getManifest().version}`;
 const site = document.getElementById('site') as HTMLAnchorElement;
-site.href = 'https://hemu-web.vercel.app/';
+site.href = 'https://hemu1.vercel.app/';
 
 render();
 call('yt.authState', {})
