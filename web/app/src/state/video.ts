@@ -86,7 +86,16 @@ export async function togglePictureInPicture(): Promise<boolean> {
     return false;
   }
   const el = getVideoElement();
-  if (!el.requestPictureInPicture || el.readyState === 0) return false;
+  if (el.readyState === 0) return false;
+  try {
+    const { isVideoPipOpen, closeVideoPip, openVideoPip } = await import('@/shell/videoPip');
+    if (isVideoPipOpen()) {
+      closeVideoPip();
+      return false;
+    }
+    if (await openVideoPip()) return true;
+  } catch {}
+  if (!el.requestPictureInPicture) return false;
   try {
     await el.requestPictureInPicture();
     return true;
