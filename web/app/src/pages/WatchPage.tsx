@@ -1,6 +1,5 @@
 import {
   ArrowDown,
-  ArrowLeft,
   ArrowUp,
   ChevronDown,
   ChevronUp,
@@ -488,11 +487,12 @@ export default function WatchPage() {
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
-          onClick={() => navigate('/youtube')}
+          onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/youtube'))}
+          title="Minimize player and continue browsing"
           className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
         >
-          <ArrowLeft size={14} />
-          Back to YouTube
+          <ChevronDown size={15} />
+          Minimize
         </button>
         <div className="flex items-center gap-2">
           <button
