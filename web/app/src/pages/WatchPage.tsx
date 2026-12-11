@@ -1,17 +1,39 @@
-import { ArrowLeft, ChevronDown, ChevronUp, Maximize2, Pause, PictureInPicture2, Play, RectangleHorizontal, RotateCcw, RotateCw, SkipBack, SkipForward, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  ChevronDown,
+  ChevronUp,
+  ListPlus,
+  Maximize2,
+  Pause,
+  PictureInPicture2,
+  Play,
+  Plus,
+  RectangleHorizontal,
+  RotateCcw,
+  RotateCw,
+  SkipBack,
+  SkipForward,
+  Trash2,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
-import { playTrack } from '@/components/music/play';
 import { useYouTubeWatchInfo } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
 import { WaveformScrubber } from '@/shell/WaveformScrubber';
 import { clock } from '@/shell/useScrubber';
-import { getAudio, getPlayhead, usePlayer } from '@/state/player';
+import { getAudio, getPlayhead, onTrackEnded, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { togglePictureInPicture, useHasVideo } from '@/state/video';
+import { qualityLabel, setVideoQuality, togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
+import { useYouTubeQueue } from '@/state/youtubeQueue';
+
+const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
 function formatDuration(sec: number | null): string {
   if (!sec || sec <= 0) return '';
@@ -22,18 +44,70 @@ function formatDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
+function parseTimestampSec(token: string): number {
+  const parts = token.split(':').map(Number);
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
+function renderDescriptionWithTimestamps(text: string, onSeek: (sec: number) => void) {
+  const regex = /\b(?:\d{1,2}:)?\d{1,2}:\d{2}\b/g;
+  const nodes: React.ReactNode[] = [];
+  let last = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = regex.exec(text)) !== null) {
+    if (match.index > last) {
+      nodes.push(<Fragment key={key++}>{text.slice(last, match.index)}</Fragment>);
+    }
+    const token = match[0];
+    const sec = parseTimestampSec(token);
+    nodes.push(
+      <button
+        key={key++}
+        type="button"
+        onClick={() => onSeek(sec)}
+        className="inline font-semibold text-key hover:underline cursor-pointer"
+      >
+        {token}
+      </button>,
+    );
+    last = match.index + token.length;
+  }
+  if (last < text.length) {
+    nodes.push(<Fragment key={key++}>{text.slice(last)}</Fragment>);
+  }
+  return nodes;
+}
+
 export default function WatchPage() {
   const { id } = useParams<{ id: string }>();
+  const [searchParams] = useSearchParams();
+  const isShort = searchParams.get('short') === '1';
   const navigate = useNavigate();
   const [descOpen, setDescOpen] = useState(false);
   const [theater, setTheater] = useState(false);
+  const [menuOpen, setMenuOpen] = useState<'speed' | 'quality' | null>(null);
 
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const muted = usePlayer((s) => s.muted);
+  const playbackRate = usePlayer((s) => s.playbackRate);
+  const heights = useVideo((s) => s.heights);
+  const quality = useVideo((s) => s.quality);
+  const activeHeight = useVideo((s) => s.activeHeight);
   const videoAvailable = useHasVideo(id ?? nowPlaying?.videoId);
   const watchInfo = useYouTubeWatchInfo(id);
   const timeRef = useRef<HTMLSpanElement>(null);
+
+  const ytItems = useYouTubeQueue((s) => s.items);
+  const ytIndex = useYouTubeQueue((s) => s.index);
+  const autoPlayNext = useYouTubeQueue((s) => s.autoPlayNext);
+  const upcomingYt = ytIndex >= 0 ? ytItems.slice(ytIndex + 1) : ytItems;
+
+  useEffect(() => {
+    useYouTubeQueue.getState().setActive(true);
+    return () => useYouTubeQueue.getState().setActive(false);
+  }, []);
 
   useEffect(() => {
     let frame = 0;
@@ -63,27 +137,31 @@ export default function WatchPage() {
     usePlayer.getState().seek(Math.max(0, cur + delta));
   };
 
-  // If user navigated directly to /watch/:id, start playing it when metadata arrives
+  // Start playing when navigating directly to /watch/:id
   useEffect(() => {
     if (!id) return;
     if (nowPlaying?.videoId === id) return;
     const title = watchInfo.data?.title || 'YouTube Video';
     const channel = watchInfo.data?.channel || '';
-    usePlayer.getState().playTrack(
-      {
-        videoId: id,
-        title,
-        artists: channel ? [{ id: null, name: channel }] : [],
-        album: null,
-        durationSec: null,
-        explicit: false,
-        thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
-        index: null,
-        plays: null,
-      },
-      { title, type: 'other' },
-    );
-  }, [id, nowPlaying?.videoId, watchInfo.data?.title, watchInfo.data?.channel]);
+    const item: MusicItem = {
+      kind: 'video',
+      id,
+      title,
+      subtitle: channel,
+      artists: channel ? [{ id: null, name: channel }] : [],
+      album: null,
+      thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
+      wide: !isShort,
+      durationSec: null,
+      explicit: false,
+    };
+    useYouTubeQueue.getState().playItem(item);
+    void usePlayer.getState().playVideo(id, {
+      title,
+      artist: channel,
+      artworkUrl: item.thumbnail,
+    });
+  }, [id, isShort, nowPlaying?.videoId, watchInfo.data?.title, watchInfo.data?.channel]);
 
   const title = watchInfo.data?.title || nowPlaying?.title || 'Loading video...';
   const channel = watchInfo.data?.channel || nowPlaying?.artist || '';
@@ -91,17 +169,87 @@ export default function WatchPage() {
   const description = watchInfo.data?.description || '';
   const related = watchInfo.data?.related ?? [];
 
-  const handlePlayRelated = (item: MusicItem) => {
-    playTrack(item);
-    navigate(`/watch/${item.id}`);
-  };
+  const openYtItem = useCallback(
+    (item: MusicItem, asShort = isShort) => {
+      useYouTubeQueue.getState().playItem(item);
+      void usePlayer.getState().playVideo(item.id, {
+        title: item.title,
+        artist: item.artists[0]?.name ?? item.subtitle,
+        artworkUrl: item.thumbnail,
+        durationSec: item.durationSec ?? undefined,
+      });
+      navigate(`/watch/${item.id}${asShort ? '?short=1' : ''}`);
+    },
+    [isShort, navigate],
+  );
+
+  const handleNextYt = useCallback(() => {
+    const next = useYouTubeQueue.getState().nextItem(related[0] ?? null);
+    if (!next) return;
+    void usePlayer.getState().playVideo(next.id, {
+      title: next.title,
+      artist: next.artists[0]?.name ?? next.subtitle,
+      artworkUrl: next.thumbnail,
+      durationSec: next.durationSec ?? undefined,
+    });
+    navigate(`/watch/${next.id}${isShort ? '?short=1' : ''}`);
+  }, [isShort, navigate, related]);
+
+  const handlePrevYt = useCallback(() => {
+    const prev = useYouTubeQueue.getState().prevItem();
+    if (!prev) {
+      usePlayer.getState().seek(0);
+      return;
+    }
+    void usePlayer.getState().playVideo(prev.id, {
+      title: prev.title,
+      artist: prev.artists[0]?.name ?? prev.subtitle,
+      artworkUrl: prev.thumbnail,
+      durationSec: prev.durationSec ?? undefined,
+    });
+    navigate(`/watch/${prev.id}${isShort ? '?short=1' : ''}`);
+  }, [isShort, navigate]);
+
+  // Auto-Play Next Video when track ends
+  useEffect(() => {
+    return onTrackEnded(() => {
+      const q = useYouTubeQueue.getState();
+      if (!q.active || !q.autoPlayNext) return;
+      handleNextYt();
+    });
+  }, [handleNextYt]);
+
+  // Up / Down arrows flip through Shorts when in vertical Shorts mode
+  useEffect(() => {
+    if (!isShort) return;
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleNextYt();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        handlePrevYt();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isShort, handleNextYt, handlePrevYt]);
 
   const videoPlayerBox = (
     <div
       className={`group relative overflow-hidden rounded-2xl bg-black ${
-        theater ? 'h-[min(74vh,56.25vw)] w-full' : 'aspect-video w-full'
+        isShort
+          ? 'mx-auto aspect-[9/16] h-[min(78vh,680px)]'
+          : theater
+            ? 'h-[min(74vh,56.25vw)] w-full'
+            : 'aspect-video w-full'
       }`}
-      onClick={() => usePlayer.getState().togglePlay()}
+      onClick={() => {
+        setMenuOpen(null);
+        usePlayer.getState().togglePlay();
+      }}
     >
       {videoAvailable ? (
         <VideoSurface fit="contain" className="size-full" />
@@ -157,16 +305,16 @@ export default function WatchPage() {
       <div
         onClick={(e) => e.stopPropagation()}
         className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 pt-5 pb-1.5 transition-opacity duration-150 ${
-          playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+          playing && !menuOpen ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
         }`}
       >
         <WaveformScrubber compact liveSync={false} className="w-full" />
         <div className="flex items-center justify-between gap-2 text-white">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             <button
               type="button"
               aria-label="Previous"
-              onClick={() => usePlayer.getState().previous()}
+              onClick={handlePrevYt}
               className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
             >
               <SkipBack size={15} />
@@ -198,16 +346,93 @@ export default function WatchPage() {
             <button
               type="button"
               aria-label="Next"
-              onClick={() => usePlayer.getState().next()}
+              onClick={handleNextYt}
               className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
             >
               <SkipForward size={15} />
             </button>
-            <span ref={timeRef} className="ml-1.5 text-[11px] font-medium tabular-nums text-white/90">
+            <span ref={timeRef} className="ml-1 text-[11px] font-medium tabular-nums text-white/90">
               0:00 / 0:00
             </span>
           </div>
-          <div className="flex items-center gap-1">
+
+          <div className="relative flex items-center gap-1">
+            {/* Speed Picker */}
+            <div className="relative">
+              <button
+                type="button"
+                aria-label="Playback speed"
+                onClick={() => setMenuOpen((m) => (m === 'speed' ? null : 'speed'))}
+                className="h-7 rounded-lg px-1.5 text-[11px] font-semibold text-white/90 hover:bg-white/15"
+              >
+                {playbackRate}x
+              </button>
+              {menuOpen === 'speed' && (
+                <div className="absolute right-0 bottom-9 z-30 flex flex-col rounded-xl border border-white/15 bg-[#1c1c1e]/95 p-1 shadow-xl backdrop-blur-xl">
+                  {SPEEDS.map((r) => (
+                    <button
+                      key={r}
+                      type="button"
+                      onClick={() => {
+                        usePlayer.getState().setPlaybackRate(r);
+                        setMenuOpen(null);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-left text-[11px] font-medium whitespace-nowrap ${
+                        playbackRate === r ? 'bg-key text-white' : 'text-white/85 hover:bg-white/10'
+                      }`}
+                    >
+                      {r}x
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Quality Picker */}
+            {heights.length > 0 && (
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-label="Video quality"
+                  onClick={() => setMenuOpen((m) => (m === 'quality' ? null : 'quality'))}
+                  className="h-7 rounded-lg px-1.5 text-[11px] font-semibold text-white/90 hover:bg-white/15"
+                >
+                  {quality === 'auto' ? (activeHeight ? `${activeHeight}p` : 'Auto') : qualityLabel(quality)}
+                </button>
+                {menuOpen === 'quality' && (
+                  <div className="absolute right-0 bottom-9 z-30 flex flex-col rounded-xl border border-white/15 bg-[#1c1c1e]/95 p-1 shadow-xl backdrop-blur-xl">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVideoQuality('auto');
+                        setMenuOpen(null);
+                      }}
+                      className={`rounded-lg px-2.5 py-1 text-left text-[11px] font-medium whitespace-nowrap ${
+                        quality === 'auto' ? 'bg-key text-white' : 'text-white/85 hover:bg-white/10'
+                      }`}
+                    >
+                      Auto
+                    </button>
+                    {heights.map((h) => (
+                      <button
+                        key={h}
+                        type="button"
+                        onClick={() => {
+                          setVideoQuality(h);
+                          setMenuOpen(null);
+                        }}
+                        className={`rounded-lg px-2.5 py-1 text-left text-[11px] font-medium whitespace-nowrap ${
+                          quality === h ? 'bg-key text-white' : 'text-white/85 hover:bg-white/10'
+                        }`}
+                      >
+                        {h}p
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+
             <button
               type="button"
               aria-label={muted ? 'Unmute' : 'Mute'}
@@ -224,14 +449,16 @@ export default function WatchPage() {
             >
               <PictureInPicture2 size={15} />
             </button>
-            <button
-              type="button"
-              aria-label={theater ? 'Exit Theater mode' : 'Theater mode'}
-              onClick={() => setTheater((v) => !v)}
-              className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
-            >
-              <RectangleHorizontal size={15} />
-            </button>
+            {!isShort && (
+              <button
+                type="button"
+                aria-label={theater ? 'Exit Theater mode' : 'Theater mode'}
+                onClick={() => setTheater((v) => !v)}
+                className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+              >
+                <RectangleHorizontal size={15} />
+              </button>
+            )}
             <button
               type="button"
               aria-label="Full screen"
@@ -266,17 +493,19 @@ export default function WatchPage() {
             <PictureInPicture2 size={14} />
             PiP
           </button>
-          <button
-            type="button"
-            onClick={() => setTheater((v) => !v)}
-            aria-pressed={theater}
-            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-              theater ? 'border-key bg-key/20 text-white' : 'border-white/15 bg-white/5 text-primary hover:bg-white/10'
-            }`}
-          >
-            <RectangleHorizontal size={14} />
-            Theater
-          </button>
+          {!isShort && (
+            <button
+              type="button"
+              onClick={() => setTheater((v) => !v)}
+              aria-pressed={theater}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                theater ? 'border-key bg-key/20 text-white' : 'border-white/15 bg-white/5 text-primary hover:bg-white/10'
+              }`}
+            >
+              <RectangleHorizontal size={14} />
+              Theater
+            </button>
+          )}
           <button
             type="button"
             onClick={() => useUi.getState().setFullScreen(true)}
@@ -288,12 +517,36 @@ export default function WatchPage() {
         </div>
       </div>
 
-      {theater && videoPlayerBox}
+      {isShort ? (
+        <div className="relative flex items-center justify-center gap-4">
+          {videoPlayerBox}
+          <div className="flex flex-col gap-2">
+            <button
+              type="button"
+              onClick={handlePrevYt}
+              aria-label="Previous Short"
+              className="grid size-10 place-items-center rounded-full border border-white/15 bg-white/5 text-primary hover:bg-white/10"
+            >
+              <ArrowUp size={18} />
+            </button>
+            <button
+              type="button"
+              onClick={handleNextYt}
+              aria-label="Next Short"
+              className="grid size-10 place-items-center rounded-full border border-white/15 bg-white/5 text-primary hover:bg-white/10"
+            >
+              <ArrowDown size={18} />
+            </button>
+          </div>
+        </div>
+      ) : (
+        theater && videoPlayerBox
+      )}
 
       <div className="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-6 max-xl:grid-cols-[minmax(0,1fr)_280px] max-lg:grid-cols-1">
-        {/* Left: 16:9 Player (when not theater) + Title + Channel + Description */}
+        {/* Left: Player (when normal mode) + Title + Channel + Description */}
         <div className="flex min-w-0 flex-col gap-4">
-          {!theater && videoPlayerBox}
+          {!theater && !isShort && videoPlayerBox}
 
           <div className="flex flex-col gap-2">
             <h1 className="text-lg font-bold leading-snug text-primary">{title}</h1>
@@ -304,7 +557,9 @@ export default function WatchPage() {
             </div>
             {description && (
               <div className="rounded-xl border border-white/10 bg-white/5 p-3.5 text-xs leading-relaxed text-secondary">
-                <p className={descOpen ? 'whitespace-pre-wrap' : 'line-clamp-3 whitespace-pre-wrap'}>{description}</p>
+                <p className={descOpen ? 'whitespace-pre-wrap' : 'line-clamp-3 whitespace-pre-wrap'}>
+                  {renderDescriptionWithTimestamps(description, (sec) => usePlayer.getState().seek(sec))}
+                </p>
                 <button
                   type="button"
                   onClick={() => setDescOpen((v) => !v)}
@@ -325,9 +580,65 @@ export default function WatchPage() {
           </div>
         </div>
 
-        {/* Right: Up Next / Related Videos */}
-        <aside aria-label="Up Next" className="flex flex-col gap-3">
-          <h2 className="text-sm font-semibold text-primary">Up Next</h2>
+        {/* Right: YT Queue + Auto-Play + Related Videos */}
+        <aside aria-label="Up Next" className="flex flex-col gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold text-primary">Up Next</h2>
+            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-secondary">
+              <input
+                type="checkbox"
+                checked={autoPlayNext}
+                onChange={(e) => useYouTubeQueue.getState().setAutoPlayNext(e.target.checked)}
+                className="accent-key"
+              />
+              Auto-play
+            </label>
+          </div>
+
+          {upcomingYt.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-secondary">
+                <span>YT Queue ({upcomingYt.length})</span>
+                <button
+                  type="button"
+                  onClick={() => useYouTubeQueue.getState().clearUpcoming()}
+                  className="hover:text-primary"
+                >
+                  Clear
+                </button>
+              </div>
+              {upcomingYt.map((item, offset) => {
+                const realIdx = ytIndex >= 0 ? ytIndex + 1 + offset : offset;
+                return (
+                  <div key={`${item.id}-${realIdx}`} className="group flex items-center gap-2 rounded-lg p-1 hover:bg-white/5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const picked = useYouTubeQueue.getState().jumpTo(realIdx);
+                        if (picked) openYtItem(picked);
+                      }}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left"
+                    >
+                      <Artwork src={item.thumbnail} displayWidth={120} aspect={16 / 9} radius="6px" className="w-16 flex-none" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-xs font-medium text-primary group-hover:underline">{item.title}</div>
+                        {item.subtitle && <div className="truncate text-[10px] text-secondary">{item.subtitle}</div>}
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Remove from YT Queue"
+                      onClick={() => useYouTubeQueue.getState().removeAt(realIdx)}
+                      className="grid size-6 flex-none place-items-center rounded text-secondary hover:bg-white/10 hover:text-primary"
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {watchInfo.isLoading ? (
             <div className="flex flex-col gap-3">
               {Array.from({ length: 6 }, (_, i) => (
@@ -341,31 +652,59 @@ export default function WatchPage() {
               ))}
             </div>
           ) : (
-            <div className="flex flex-col gap-2.5">
+            <div className="flex flex-col gap-2">
               {related.slice(0, 16).map((item) => {
                 const dur = formatDuration(item.durationSec);
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
-                    onClick={() => handlePlayRelated(item)}
-                    className="group grid grid-cols-[140px_minmax(0,1fr)] gap-2.5 rounded-xl p-1.5 text-left transition-colors hover:bg-white/5"
+                    className="group relative grid grid-cols-[140px_minmax(0,1fr)] gap-2.5 rounded-xl p-1.5 transition-colors hover:bg-white/5"
                   >
-                    <div className="relative aspect-video w-full overflow-hidden rounded-lg bg-quinary">
+                    <button
+                      type="button"
+                      onClick={() => openYtItem(item, false)}
+                      className="relative aspect-video w-full overflow-hidden rounded-lg bg-quinary text-left"
+                    >
                       <Artwork src={item.thumbnail} displayWidth={280} aspect={16 / 9} radius="8px" />
                       {dur && (
                         <span className="absolute right-1 bottom-1 rounded bg-black/80 px-1 py-0.5 text-[10px] font-medium text-white">
                           {dur}
                         </span>
                       )}
-                    </div>
-                    <div className="min-w-0">
-                      <div className="line-clamp-2 text-xs font-medium leading-snug text-primary group-hover:underline">
-                        {item.title}
+                    </button>
+                    <div className="min-w-0 flex flex-col justify-between">
+                      <button
+                        type="button"
+                        onClick={() => openYtItem(item, false)}
+                        className="text-left"
+                      >
+                        <div className="line-clamp-2 text-xs font-medium leading-snug text-primary group-hover:underline">
+                          {item.title}
+                        </div>
+                        {item.subtitle && <div className="mt-1 truncate text-[11px] text-secondary">{item.subtitle}</div>}
+                      </button>
+                      <div className="mt-1 flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                        <button
+                          type="button"
+                          title="Play next in YT Queue"
+                          onClick={() => useYouTubeQueue.getState().playNext(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium text-secondary hover:bg-white/10 hover:text-primary"
+                        >
+                          <ListPlus size={11} />
+                          Next
+                        </button>
+                        <button
+                          type="button"
+                          title="Add to YT Queue"
+                          onClick={() => useYouTubeQueue.getState().addToQueue(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-white/10 bg-white/5 px-1.5 py-0.5 text-[10px] font-medium text-secondary hover:bg-white/10 hover:text-primary"
+                        >
+                          <Plus size={11} />
+                          Queue
+                        </button>
                       </div>
-                      {item.subtitle && <div className="mt-1 truncate text-[11px] text-secondary">{item.subtitle}</div>}
                     </div>
-                  </button>
+                  </div>
                 );
               })}
             </div>

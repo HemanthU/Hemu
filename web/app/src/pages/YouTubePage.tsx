@@ -1,11 +1,10 @@
-import { Flame, Play, Search } from 'lucide-react';
+import { Flame, ListPlus, Play, Plus, Search } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
-import { playTrack } from '@/components/music/play';
 import {
   useSignedIn,
   useYouTubeFeed,
@@ -14,6 +13,8 @@ import {
   useYouTubeVideoSearch,
 } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
+import { usePlayer } from '@/state/player';
+import { useYouTubeQueue } from '@/state/youtubeQueue';
 
 const CATEGORIES = ['All', 'Subscriptions', 'Shorts', 'Music', 'Gaming', 'Tech', 'Podcasts', 'Movies'] as const;
 const AUTO_SCROLL_PAGES = 3;
@@ -73,9 +74,15 @@ export default function YouTubePage() {
     activeQuery.fetchNextPage,
   ]);
 
-  const handleOpenVideo = (item: MusicItem) => {
-    playTrack(item);
-    navigate(`/watch/${item.id}`);
+  const handleOpenVideo = (item: MusicItem, isShort = false, list?: MusicItem[]) => {
+    useYouTubeQueue.getState().playItem(item, list);
+    void usePlayer.getState().playVideo(item.id, {
+      title: item.title,
+      artist: item.artists[0]?.name ?? item.subtitle,
+      artworkUrl: item.thumbnail,
+      durationSec: item.durationSec ?? undefined,
+    });
+    navigate(`/watch/${item.id}${isShort ? '?short=1' : ''}`);
   };
 
   if (missing) {
@@ -212,7 +219,7 @@ export default function YouTubePage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => handleOpenVideo(item)}
+                onClick={() => handleOpenVideo(item, true, shorts)}
                 className="group flex flex-col gap-1.5 text-left"
               >
                 <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-quinary">
@@ -248,27 +255,52 @@ export default function YouTubePage() {
             {videos.map((item) => {
               const dur = formatDuration(item.durationSec);
               return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => handleOpenVideo(item)}
-                  className="group flex flex-col gap-2 text-left"
-                >
-                  <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-quinary">
+                <div key={item.id} className="group flex flex-col gap-2 text-left">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenVideo(item, false)}
+                    className="relative aspect-video w-full overflow-hidden rounded-xl bg-quinary text-left"
+                  >
                     <Artwork src={item.thumbnail} displayWidth={480} aspect={16 / 9} radius="12px" />
                     {dur && (
                       <span className="absolute right-2 bottom-2 rounded-lg bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
                         {dur}
                       </span>
                     )}
-                  </div>
-                  <div className="min-w-0 px-0.5">
-                    <div className="line-clamp-2 text-[14px] font-medium leading-snug text-primary group-hover:underline">
-                      {item.title}
+                  </button>
+                  <div className="flex items-start justify-between gap-2 px-0.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenVideo(item, false)}
+                      className="min-w-0 flex-1 text-left"
+                    >
+                      <div className="line-clamp-2 text-[14px] font-medium leading-snug text-primary group-hover:underline">
+                        {item.title}
+                      </div>
+                      {item.subtitle && <div className="mt-0.5 truncate text-[12px] text-secondary">{item.subtitle}</div>}
+                    </button>
+                    <div className="flex flex-none items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                      <button
+                        type="button"
+                        title="Play next in YT Queue"
+                        aria-label="Play next in YT Queue"
+                        onClick={() => useYouTubeQueue.getState().playNext(item)}
+                        className="grid size-7 place-items-center rounded-lg border border-white/10 bg-white/5 text-secondary hover:bg-white/15 hover:text-primary"
+                      >
+                        <ListPlus size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        title="Add to YT Queue"
+                        aria-label="Add to YT Queue"
+                        onClick={() => useYouTubeQueue.getState().addToQueue(item)}
+                        className="grid size-7 place-items-center rounded-lg border border-white/10 bg-white/5 text-secondary hover:bg-white/15 hover:text-primary"
+                      >
+                        <Plus size={13} />
+                      </button>
                     </div>
-                    {item.subtitle && <div className="mt-0.5 truncate text-[12px] text-secondary">{item.subtitle}</div>}
                   </div>
-                </button>
+                </div>
               );
             })}
           </div>
