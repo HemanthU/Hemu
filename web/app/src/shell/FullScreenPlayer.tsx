@@ -156,9 +156,8 @@ export function FullScreenPlayer() {
   const video = videoAvailable && showVideo;
   // The right-hand column: the lyrics, Up Next, or nothing. Lyrics toggle bottom left, Up Next bottom right.
   // A music video opens on its own, without the lyrics.
-  const [panel, setPanel] = useState<'lyrics' | 'queue' | null>(() =>
-    nowPlaying && useVideo.getState().videoId === nowPlaying.videoId ? null : 'lyrics',
-  );
+  const panel = useUi((s) => s.fullScreenPanel);
+  const setPanel = useUi((s) => s.setFullScreenPanel);
   // Once the listener picks a column, a video arriving late doesn't take it away.
   const picked = useRef(false);
   const [idle, setIdle] = useState(false);
@@ -175,12 +174,17 @@ export function FullScreenPlayer() {
   const showQueue = panel === 'queue';
   const togglePanel = (p: 'lyrics' | 'queue') => {
     picked.current = true;
-    setPanel((on) => (on === p ? null : p));
+    setPanel(panel === p ? null : p);
   };
 
   useEffect(() => {
+    const isVideo = Boolean(nowPlaying && useVideo.getState().videoId === nowPlaying.videoId);
+    setPanel(isVideo ? null : 'lyrics');
+  }, [setPanel]);
+
+  useEffect(() => {
     if (video && !picked.current) setPanel(null);
-  }, [video]);
+  }, [video, setPanel]);
 
   const wake = () => {
     setIdle(false);

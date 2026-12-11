@@ -140,8 +140,10 @@ export function useKeyboardShortcuts() {
         const ui = useUi.getState();
         // A menu or dialog over the player closes first, on its own.
         if ((event.target as HTMLElement | null)?.closest('[role="menu"], [role="dialog"]:not([data-full-screen])')) return;
-        if (ui.fullScreen) ui.setFullScreen(false);
-        else if (ui.sidePanel) ui.closeSidePanel();
+        if (ui.fullScreen) {
+          if (ui.fullScreenPanel) ui.setFullScreenPanel(null);
+          else ui.setFullScreen(false);
+        } else if (ui.sidePanel) ui.closeSidePanel();
         return;
       }
       if (!command) return;
