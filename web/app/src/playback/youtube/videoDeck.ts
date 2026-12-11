@@ -12,17 +12,15 @@ import type { YouTubeEngine } from './engine';
  */
 
 /** Past this the picture jumps to the audio; under it, its rate is nudged. */
-const SEEK_DRIFT_SEC = 0.35;
-const IGNORE_DRIFT_SEC = 0.02;
+const SEEK_DRIFT_SEC = 0.6;
+const IGNORE_DRIFT_SEC = 0.03;
 const SYNC_EVERY_MS = 250;
 
 /**
- * What Auto opens at. Shaka's own default (500kbps) starts a music video at
- * 360p and climbs from there, which is most of a short song; the picture is
- * worth more than the first few seconds of caution, and a connection that
- * can't hold this is measured within seconds and backed off.
+ * Start around 720p (~2.5 Mbps) so playback begins quickly without immediate
+ * stalls, then let Shaka ABR climb to 1080p once bandwidth is measured.
  */
-const AUTO_START_BPS = 6_000_000;
+const AUTO_START_BPS = 2_500_000;
 
 /**
  * What Auto climbs to: H.264 tops out here on YouTube and every browser
@@ -52,8 +50,8 @@ async function ensurePlayer(): Promise<shaka.Player> {
     preferredVideoCodecs: ['avc1', 'vp9', 'av01'],
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     streaming: {
-      bufferingGoal: 30,
-      rebufferingGoal: 0.5,
+      bufferingGoal: 24,
+      rebufferingGoal: 2.0,
       bufferBehind: 30,
       retryParameters: { maxAttempts: 2, baseDelay: 1000, backoffFactor: 2, fuzzFactor: 0.5, timeout: 30_000 },
     },
@@ -189,6 +187,11 @@ function sync() {
   const video = getVideoElement();
   if (!audio || !loaded || useVideo.getState().videoId !== loaded || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
   const drift = video.currentTime - audio.currentTime;
+  // Don't repeatedly hard-seek while the video decoder is still buffering unless drift is large.
+  if (!audio.paused && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && Math.abs(drift) < 1.5) {
+    if (video.paused) void video.play().catch(() => {});
+    return;
+  }
   if (Math.abs(drift) > SEEK_DRIFT_SEC || audio.paused) {
     if (Math.abs(drift) > IGNORE_DRIFT_SEC) video.currentTime = audio.currentTime;
     video.playbackRate = audio.playbackRate;
