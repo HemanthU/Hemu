@@ -42,7 +42,8 @@ export function WaveformScrubber({
   const seek = usePlayer((s) => s.seek);
 
   const [dragging, setDragging] = useState<number | null>(null);
-  const [hoverFraction, setHoverFraction] = useState<number | null>(null);
+  const hoverFractionRef = useRef<number | null>(null);
+  const drawRef = useRef<(() => void) | null>(null);
   const pulseRef = useRef({ cover: 0, depth: 0, phase: 0, locked: false, last: performance.now() });
 
   const seed = trackSeedOf(nowPlaying?.videoId ?? nowPlaying?.title);
@@ -62,10 +63,14 @@ export function WaveformScrubber({
     },
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const frac = fractionFromEvent(e);
-      setHoverFraction(frac);
+      hoverFractionRef.current = frac;
+      drawRef.current?.();
       if (dragging !== null) setDragging(frac);
     },
-    onPointerLeave: () => setHoverFraction(null),
+    onPointerLeave: () => {
+      hoverFractionRef.current = null;
+      drawRef.current?.();
+    },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
       if (dragging === null) return;
       const audio = getAudio();
@@ -77,7 +82,8 @@ export function WaveformScrubber({
     },
     onPointerCancel: () => {
       setDragging(null);
-      setHoverFraction(null);
+      hoverFractionRef.current = null;
+      drawRef.current?.();
     },
   };
 
@@ -149,7 +155,7 @@ export function WaveformScrubber({
       const s = seed;
 
       const filledX = currentProgress * width;
-      const hoverX = hoverFraction !== null ? hoverFraction * width : -1;
+      const hoverX = hoverFractionRef.current !== null ? hoverFractionRef.current * width : -1;
       const reactive = liveSync && useUi.getState().reactiveWaveform && !paused;
       const spectrum = reactive ? getAudioSpectrum(Math.min(48, count)) : null;
 
@@ -212,23 +218,31 @@ export function WaveformScrubber({
 
       ctx.restore();
 
-      if (!paused || dragging !== null || mix.active || beat) {
+      if ((liveSync && !paused) || dragging !== null || mix.active || beat) {
         frame = requestAnimationFrame(draw);
       }
     };
 
+    drawRef.current = draw;
     draw();
 
     const audio = getAudio();
-    const onSeeked = () => draw();
-    audio?.addEventListener('seeked', onSeeked);
+    const onRedraw = () => draw();
+    audio?.addEventListener('seeked', onRedraw);
+    audio?.addEventListener('timeupdate', onRedraw);
+    audio?.addEventListener('play', onRedraw);
+    audio?.addEventListener('pause', onRedraw);
 
     return () => {
+      drawRef.current = null;
       cancelAnimationFrame(frame);
       ro.disconnect();
-      audio?.removeEventListener('seeked', onSeeked);
+      audio?.removeEventListener('seeked', onRedraw);
+      audio?.removeEventListener('timeupdate', onRedraw);
+      audio?.removeEventListener('play', onRedraw);
+      audio?.removeEventListener('pause', onRedraw);
     };
-  }, [status, deck, dragging, mixing, seed, compact, liveSync, hoverFraction]);
+  }, [status, deck, dragging, mixing, seed, compact, liveSync]);
 
   return (
     <div className={`${compact ? '' : 'mt-3.5 '}select-none ${className}`}>

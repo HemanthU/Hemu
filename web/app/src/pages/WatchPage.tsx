@@ -110,7 +110,6 @@ export default function WatchPage() {
   }, []);
 
   useEffect(() => {
-    let frame = 0;
     const tick = () => {
       const audio = getAudio();
       const head = getPlayhead();
@@ -119,14 +118,12 @@ export default function WatchPage() {
       if (timeRef.current) {
         timeRef.current.textContent = `${clock(cur)} / ${clock(dur)}`;
       }
-      if (!head?.paused) frame = requestAnimationFrame(tick);
     };
     tick();
     const audio = getAudio();
     audio?.addEventListener('timeupdate', tick);
     audio?.addEventListener('seeked', tick);
     return () => {
-      cancelAnimationFrame(frame);
       audio?.removeEventListener('timeupdate', tick);
       audio?.removeEventListener('seeked', tick);
     };
@@ -251,15 +248,14 @@ export default function WatchPage() {
         usePlayer.getState().togglePlay();
       }}
     >
-      {videoAvailable ? (
-        <VideoSurface fit="contain" className="size-full" />
-      ) : (
+      {!videoAvailable && (
         <img
           src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
           alt={title}
-          className="size-full object-contain"
+          className="absolute inset-0 size-full object-contain"
         />
       )}
+      <VideoSurface fit="contain" className={`size-full ${videoAvailable ? 'opacity-100' : 'opacity-0'}`} />
       <div
         className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
           playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
