@@ -950,7 +950,16 @@ async function advance(auto: boolean): Promise<void> {
 }
 
 let precacheToken = 0;
+let precacheTimer: ReturnType<typeof setTimeout> | null = null;
 const precachingIds = new Set<string>();
+
+function schedulePrecacheUpcoming() {
+  if (precacheTimer) clearTimeout(precacheTimer);
+  precacheTimer = setTimeout(() => {
+    precacheTimer = null;
+    void precacheUpcoming();
+  }, 8000);
+}
 
 async function precacheUpcoming() {
   const { queue, index, precacheCount } = usePlayer.getState();
@@ -959,6 +968,8 @@ async function precacheUpcoming() {
   const upcoming = queue.slice(index + 1, index + 1 + precacheCount);
   if (upcoming.length === 0) return;
   try {
+    const { useYouTubeQueue } = await import('@/state/youtubeQueue');
+    if (useYouTubeQueue.getState().active) return;
     const { getOfflineTrack, cacheAndDownloadTrack } = await import('@/playback/offlineCache');
     for (const entry of upcoming) {
       if (token !== precacheToken) return;
@@ -997,7 +1008,7 @@ function afterTrackStarted() {
     });
   }
   void refillAutoplay();
-  void precacheUpcoming();
+  schedulePrecacheUpcoming();
 }
 
 // ---- AutoPlay ---------------------------------------------------------------------
@@ -1426,12 +1437,18 @@ if (typeof window !== 'undefined') {
   let prevQueue = usePlayer.getState().queue;
   let prevIndex = usePlayer.getState().index;
   let prevNowPlaying = usePlayer.getState().nowPlaying;
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   usePlayer.subscribe((state) => {
     if (state.queue !== prevQueue || state.index !== prevIndex || state.nowPlaying !== prevNowPlaying) {
       prevQueue = state.queue;
       prevIndex = state.index;
       prevNowPlaying = state.nowPlaying;
-      saveQueueSession(state.queue, state.index, state.nowPlaying, getPlayhead()?.sec ?? restoredStartSec);
+      if (saveTimer) clearTimeout(saveTimer);
+      saveTimer = setTimeout(() => {
+        saveTimer = null;
+        const s = usePlayer.getState();
+        saveQueueSession(s.queue, s.index, s.nowPlaying, getPlayhead()?.sec ?? restoredStartSec);
+      }, 200);
     }
   });
   if (typeof window.addEventListener === 'function') {
