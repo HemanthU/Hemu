@@ -156,6 +156,7 @@ export function useYouTubeSuggestions(query: string) {
     queryKey: ['youtube', 'suggestions', query],
     queryFn: () => fetchYouTubeSuggestions(query),
     enabled: ready && query.trim().length > 0,
+    placeholderData: (prev) => prev,
     staleTime: 60_000,
   });
 }
