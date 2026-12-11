@@ -85,6 +85,8 @@ export default function SettingsPage() {
   const setShareHistory = useHistorySettings((s) => s.setShare);
   const { setAutoplay, setCrossfade, setAutomix, setAutomixBars, setShowNerdStats, setWaveformScrubber, setPlaybackRate, setAutoUnpause, setDsp, setPrecacheCount, setSleepTimer } = usePlayer.getState();
   const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
+  const videoCenterControls = useUi((s) => s.videoCenterControls);
+  const setVideoCenterControls = useUi((s) => s.setVideoCenterControls);
   const theme = useUi((s) => s.theme);
   const setTheme = useUi((s) => s.setTheme);
   const glassMorphism = useUi((s) => s.glassMorphism);
@@ -516,6 +518,12 @@ export default function SettingsPage() {
             detail="Bounce waveform bars in real time to live audio frequencies in Mini Player and Full-Screen Player."
             checked={reactiveWaveform}
             onChange={setReactiveWaveform}
+          />
+          <Toggle
+            label="Video Center Overlay Controls"
+            detail="Show -10s, Play/Pause, and +10s buttons in the center of YouTube videos."
+            checked={videoCenterControls}
+            onChange={setVideoCenterControls}
           />
           <label className={settingsUi.controlRow}>
             <span>Playback Speed</span>

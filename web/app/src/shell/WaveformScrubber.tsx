@@ -145,13 +145,13 @@ export function WaveformScrubber({
       }
 
       // Discrete spectrum bars matching ThinSlider.kt
-      const barWidth = compact ? 2 : 3;
-      const barGap = 2;
+      const barWidth = 3;
+      const barGap = compact ? 4 : 2;
       const stride = barWidth + barGap;
       const count = Math.max(1, Math.floor(width / stride));
       const startX = (width - (count * stride - barGap)) / 2;
-      const maxWaveHeight = compact ? Math.max(8, height - 2) : Math.max(28, height - 6);
-      const minWaveHeight = compact ? 3 : 6;
+      const maxWaveHeight = compact ? Math.max(6, height) : Math.max(28, height - 6);
+      const minWaveHeight = compact ? 2 : 6;
       const s = seed;
 
       const filledX = currentProgress * width;
@@ -248,7 +248,7 @@ export function WaveformScrubber({
     <div className={`${compact ? '' : 'mt-3.5 '}select-none ${className}`}>
       <div
         ref={containerRef}
-        className={`relative ${compact ? 'h-3' : 'h-11'} w-full cursor-pointer touch-none flex items-center justify-center group`}
+        className={`relative ${compact ? 'h-2' : 'h-11'} w-full cursor-pointer touch-none flex items-center justify-center group`}
         {...handlers}
       >
         <canvas
