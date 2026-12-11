@@ -7,6 +7,7 @@ import { Artwork } from '@/components/music/Artwork';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
 import { playTrack } from '@/components/music/play';
 import {
+  useSignedIn,
   useYouTubeFeed,
   useYouTubeReady,
   useYouTubeSuggestions,
@@ -29,6 +30,7 @@ function formatDuration(sec: number | null): string {
 export default function YouTubePage() {
   const navigate = useNavigate();
   const { missing } = useYouTubeReady();
+  const signedIn = useSignedIn();
   const [category, setCategory] = useState<string>('All');
   const [draft, setDraft] = useState('');
   const [debouncedDraft, setDebouncedDraft] = useState('');
@@ -228,9 +230,14 @@ export default function YouTubePage() {
 
       {!isLoading && !error && videos.length > 0 && (
         <section aria-label="YouTube Feed" className="flex flex-col gap-3">
-          <h2 className="text-base font-semibold text-primary">
-            {searching ? `Results for “${query}”` : 'Your YouTube Feed'}
-          </h2>
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
+            <h2 className="text-base font-semibold text-primary">
+              {searching ? `Results for “${query}”` : signedIn ? 'Your YouTube Feed' : 'Trending Videos'}
+            </h2>
+            {!searching && !signedIn && (
+              <span className="text-xs text-secondary">Sign in to YouTube in the extension for your personal feed</span>
+            )}
+          </div>
           <div className="grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1">
             {videos.map((item) => {
               const dur = formatDuration(item.durationSec);

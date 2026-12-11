@@ -86,7 +86,7 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
 
 /** Regular YouTube (`youtube.com`) video search with continuation support. */
 export async function searchYouTubeVideosPaged(query: string): Promise<Paged<MusicItem[]>> {
-  const yt = await getSignedInnertube().catch(() => getInnertube());
+  const yt = await getMusicClient();
   const first = await yt.search(query, { type: 'video' });
   const mapPage = (page: { videos?: unknown[]; has_continuation?: boolean; getContinuation?: () => Promise<unknown> }): Paged<MusicItem[]> => {
     const out: MusicItem[] = [];
@@ -127,12 +127,30 @@ export interface YouTubeFeedData {
   shorts: MusicItem[];
 }
 
-function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
+function parseDurationClock(text: string | undefined): number | null {
+  if (!text) return null;
+  const parts = text.trim().split(':').map((p) => Number(p));
+  if (parts.length < 2 || parts.length > 3 || parts.some((n) => !Number.isFinite(n) || n < 0)) return null;
+  return parts.reduce((acc, n) => acc * 60 + n, 0);
+}
+
+function bestThumbUrl(list: { url?: string; width?: number }[] | undefined): string | undefined {
+  if (!list || list.length === 0) return undefined;
+  let best = list[0];
+  for (const item of list) {
+    if ((item.width ?? 0) >= (best?.width ?? 0) && item.url) best = item;
+  }
+  return best?.url ?? list[0]?.url;
+}
+
+export function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
   const v = raw as {
     type?: string;
     id?: string;
     video_id?: string;
     videoId?: string;
+    content_id?: string;
+    content_type?: string;
     title?: { toString?: () => string; text?: string } | string;
     accessibility_text?: string;
     author?: { id?: string; name?: string };
@@ -140,12 +158,94 @@ function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
     view_count?: { toString?: () => string; text?: string };
     short_view_count?: { toString?: () => string; text?: string };
     published?: { toString?: () => string; text?: string };
-    thumbnails?: { url?: string }[];
-    thumbnail?: { url?: string }[];
+    thumbnails?: { url?: string; width?: number }[];
+    thumbnail?: { url?: string; width?: number }[];
     entity_id?: string;
     on_tap?: { payload?: { videoId?: string } };
+    on_tap_endpoint?: { payload?: { videoId?: string } };
+    overlay_metadata?: {
+      primary_text?: { toString?: () => string; text?: string };
+      secondary_text?: { toString?: () => string; text?: string };
+    };
+    metadata?: {
+      title?: { toString?: () => string; text?: string };
+      metadata?: {
+        metadata_rows?: {
+          metadata_parts?: { text?: { toString?: () => string; text?: string } | null }[];
+        }[];
+      };
+    };
+    content_image?: {
+      image?: { url?: string; width?: number }[];
+      overlays?: { badges?: { text?: string }[] }[];
+    };
   };
-  const id = v.id ?? v.video_id ?? v.videoId ?? v.on_tap?.payload?.videoId;
+
+  if (v.type === 'LockupView') {
+    const id = v.content_id;
+    if (!id || typeof id !== 'string') return null;
+    const title = v.metadata?.title?.text ?? v.metadata?.title?.toString?.() ?? '';
+    if (!title) return null;
+    const rows = v.metadata?.metadata?.metadata_rows ?? [];
+    const readPart = (part?: { text?: { toString?: () => string; text?: string } | null }) =>
+      part?.text?.text ?? part?.text?.toString?.() ?? '';
+    const authorName = readPart(rows[0]?.metadata_parts?.[0]);
+    const extraParts = [
+      ...(rows[0]?.metadata_parts?.slice(1) ?? []).map(readPart),
+      ...rows.slice(1).flatMap((r) => (r.metadata_parts ?? []).map(readPart)),
+    ].filter(Boolean);
+    const subtitle = [authorName, ...extraParts].filter(Boolean).join(' • ');
+    const thumb = bestThumbUrl(v.content_image?.image) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    let durationSec: number | null = null;
+    for (const overlay of v.content_image?.overlays ?? []) {
+      const badgeText = overlay.badges?.[0]?.text;
+      const parsed = parseDurationClock(badgeText);
+      if (parsed !== null) {
+        durationSec = parsed;
+        break;
+      }
+    }
+    return {
+      kind: 'video',
+      id,
+      title,
+      subtitle,
+      artists: authorName ? [{ name: authorName, id: null }] : [],
+      album: null,
+      thumbnail: thumb,
+      wide: true,
+      durationSec,
+      explicit: false,
+    };
+  }
+
+  if (v.type === 'ShortsLockupView') {
+    const id = v.on_tap_endpoint?.payload?.videoId ?? v.on_tap?.payload?.videoId;
+    if (!id || typeof id !== 'string') return null;
+    const title =
+      v.overlay_metadata?.primary_text?.text ??
+      v.overlay_metadata?.primary_text?.toString?.() ??
+      v.accessibility_text ??
+      '';
+    if (!title) return null;
+    const subtitle =
+      v.overlay_metadata?.secondary_text?.text ?? v.overlay_metadata?.secondary_text?.toString?.() ?? '';
+    const thumb = bestThumbUrl(v.thumbnail) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    return {
+      kind: 'video',
+      id,
+      title,
+      subtitle,
+      artists: [],
+      album: null,
+      thumbnail: thumb,
+      wide: true,
+      durationSec: null,
+      explicit: false,
+    };
+  }
+
+  const id = v.id ?? v.video_id ?? v.videoId ?? v.on_tap_endpoint?.payload?.videoId ?? v.on_tap?.payload?.videoId;
   if (!id || typeof id !== 'string') return null;
   const title =
     typeof v.title === 'string'
@@ -156,7 +256,7 @@ function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
   const views = v.short_view_count?.text ?? v.short_view_count?.toString?.() ?? v.view_count?.text ?? '';
   const published = v.published?.text ?? v.published?.toString?.() ?? '';
   const subtitle = [authorName, views, published].filter(Boolean).join(' • ');
-  const thumb = v.thumbnails?.[0]?.url ?? v.thumbnail?.[0]?.url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+  const thumb = bestThumbUrl(v.thumbnails) ?? bestThumbUrl(v.thumbnail) ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
   return {
     kind: 'video',
     id,
@@ -173,7 +273,7 @@ function mapYouTubeVideoNode(raw: unknown): MusicItem | null {
 
 /** Fetches signed-in YouTube Home Feed (videos + Shorts) with continuation, or category search. */
 export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeFeedData>> {
-  const yt = await getSignedInnertube().catch(() => getInnertube());
+  const yt = await getMusicClient();
   const videos: MusicItem[] = [];
   const shorts: MusicItem[] = [];
   const seen = new Set<string>();
@@ -194,8 +294,12 @@ export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeF
     const home = await yt.getHomeFeed();
     homePage = home as unknown as typeof homePage;
     for (const raw of home.videos ?? []) {
-      const node = raw as { type?: string };
-      if (node.type === 'ShortsLockupView' || node.type === 'ReelItem') {
+      const node = raw as { type?: string; content_type?: string };
+      if (
+        node.type === 'ShortsLockupView' ||
+        node.type === 'ReelItem' ||
+        (node.type === 'LockupView' && node.content_type === 'SHORT')
+      ) {
         const mapped = mapYouTubeVideoNode(raw);
         if (mapped && !seen.has(mapped.id)) {
           seen.add(mapped.id);
@@ -209,8 +313,9 @@ export async function fetchYouTubeFeed(category = 'All'): Promise<Paged<YouTubeF
         }
       }
     }
-  } catch {
+  } catch (err) {
     // Fallback to general YouTube video search when signed-out home feed is unavailable
+    console.warn('[YouTubeFeed] getHomeFeed failed:', err);
   }
 
   if (videos.length === 0) {
