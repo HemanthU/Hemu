@@ -65,6 +65,7 @@ export function qualityLabel(height: number): string {
 }
 
 let element: HTMLVideoElement | null = null;
+let syncingMute = false;
 
 export function getVideoElement(): HTMLVideoElement {
   if (!element) {
@@ -73,6 +74,15 @@ export function getVideoElement(): HTMLVideoElement {
     element.playsInline = true;
     element.disablePictureInPicture = false;
     element.setAttribute('aria-hidden', 'true');
+    element.addEventListener('volumechange', () => {
+      if (syncingMute || document.pictureInPictureElement !== element) return;
+      syncingMute = true;
+      void import('@/state/player').then(({ usePlayer }) => {
+        usePlayer.getState().toggleMute();
+        if (element) element.muted = true;
+        syncingMute = false;
+      });
+    });
     // For browser-driven tests, next to __bcAudio.
     if (import.meta.env.DEV) Object.assign(window, { __bcVideo: element });
   }
@@ -86,16 +96,7 @@ export async function togglePictureInPicture(): Promise<boolean> {
     return false;
   }
   const el = getVideoElement();
-  if (el.readyState === 0) return false;
-  try {
-    const { isVideoPipOpen, closeVideoPip, openVideoPip } = await import('@/shell/videoPip');
-    if (isVideoPipOpen()) {
-      closeVideoPip();
-      return false;
-    }
-    if (await openVideoPip()) return true;
-  } catch {}
-  if (!el.requestPictureInPicture) return false;
+  if (!el.requestPictureInPicture || el.readyState === 0) return false;
   try {
     await el.requestPictureInPicture();
     return true;
