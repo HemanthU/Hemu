@@ -64,6 +64,9 @@ interface UiState {
   /** Real-time audio-reactive waveform bars in Mini Player and Full-Screen Player. */
   reactiveWaveform: boolean;
   setReactiveWaveform: (enabled: boolean) => void;
+  /** Show center -10s / Play / +10s overlay buttons on YouTube videos. */
+  videoCenterControls: boolean;
+  setVideoCenterControls: (enabled: boolean) => void;
 }
 
 export const CURATED_WALLPAPERS: { id: string; name: string; preview: string; url: string }[] = [
@@ -261,6 +264,13 @@ export const useUi = create<UiState>()((set) => ({
       localStorage.setItem('hemu:reactive-waveform', reactiveWaveform ? '1' : '0');
     } catch {}
     set({ reactiveWaveform });
+  },
+  videoCenterControls: typeof localStorage === 'undefined' ? true : localStorage.getItem('hemu:video-center-controls') !== '0',
+  setVideoCenterControls: (videoCenterControls) => {
+    try {
+      localStorage.setItem('hemu:video-center-controls', videoCenterControls ? '1' : '0');
+    } catch {}
+    set({ videoCenterControls });
   },
 }));
 

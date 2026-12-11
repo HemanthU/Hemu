@@ -92,6 +92,7 @@ export default function WatchPage() {
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const muted = usePlayer((s) => s.muted);
   const playbackRate = usePlayer((s) => s.playbackRate);
+  const videoCenterControls = useUi((s) => s.videoCenterControls);
   const heights = useVideo((s) => s.heights);
   const quality = useVideo((s) => s.quality);
   const activeHeight = useVideo((s) => s.activeHeight);
@@ -256,47 +257,49 @@ export default function WatchPage() {
         />
       )}
       <VideoSurface fit="contain" className={`size-full ${videoAvailable ? 'opacity-100' : 'opacity-0'}`} />
-      <div
-        className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
-          playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
-        }`}
-      >
-        <button
-          type="button"
-          aria-label="Seek back 10 seconds"
-          onClick={(e) => {
-            e.stopPropagation();
-            seekBy(-10);
-          }}
-          className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+      {videoCenterControls && (
+        <div
+          className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
+            playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+          }`}
         >
-          <RotateCcw size={18} />
-          <span className="absolute text-[8px] font-bold">10</span>
-        </button>
-        <button
-          type="button"
-          aria-label={playing ? 'Pause' : 'Play'}
-          onClick={(e) => {
-            e.stopPropagation();
-            usePlayer.getState().togglePlay();
-          }}
-          className="pointer-events-auto grid size-13 place-items-center rounded-full bg-black/65 text-white backdrop-blur-md transition hover:bg-black/85 active:scale-95"
-        >
-          {playing ? <Pause size={24} /> : <Play size={24} className="translate-x-0.5" />}
-        </button>
-        <button
-          type="button"
-          aria-label="Seek forward 10 seconds"
-          onClick={(e) => {
-            e.stopPropagation();
-            seekBy(10);
-          }}
-          className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
-        >
-          <RotateCw size={18} />
-          <span className="absolute text-[8px] font-bold">10</span>
-        </button>
-      </div>
+          <button
+            type="button"
+            aria-label="Seek back 10 seconds"
+            onClick={(e) => {
+              e.stopPropagation();
+              seekBy(-10);
+            }}
+            className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+          >
+            <RotateCcw size={18} />
+            <span className="absolute text-[8px] font-bold">10</span>
+          </button>
+          <button
+            type="button"
+            aria-label={playing ? 'Pause' : 'Play'}
+            onClick={(e) => {
+              e.stopPropagation();
+              usePlayer.getState().togglePlay();
+            }}
+            className="pointer-events-auto grid size-13 place-items-center rounded-full bg-black/65 text-white backdrop-blur-md transition hover:bg-black/85 active:scale-95"
+          >
+            {playing ? <Pause size={24} /> : <Play size={24} className="translate-x-0.5" />}
+          </button>
+          <button
+            type="button"
+            aria-label="Seek forward 10 seconds"
+            onClick={(e) => {
+              e.stopPropagation();
+              seekBy(10);
+            }}
+            className="pointer-events-auto relative grid size-10 place-items-center rounded-full bg-black/55 text-white backdrop-blur-sm transition hover:bg-black/75 active:scale-95"
+          >
+            <RotateCw size={18} />
+            <span className="absolute text-[8px] font-bold">10</span>
+          </button>
+        </div>
+      )}
 
       <div
         onClick={(e) => e.stopPropagation()}
