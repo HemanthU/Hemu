@@ -1,5 +1,6 @@
 import { getAudio, getPlayhead, usePlayer } from '@/state/player';
 import { claimVideoSurface } from '@/state/video';
+import { useYouTubeQueue } from '@/state/youtubeQueue';
 
 let activeVideoPip: Window | null = null;
 
@@ -65,7 +66,8 @@ export async function openVideoPip(): Promise<boolean> {
         opacity: 0; transition: opacity 150ms ease;
         display: flex; flex-direction: column; gap: 4px;
       }
-      .root.show-controls .bar, .bar:hover { opacity: 1; }
+      .root.show-controls .bar { opacity: 1; pointer-events: auto; }
+      .bar { pointer-events: none; }
       .wave {
         height: 12px; width: 100%; display: flex; align-items: center; gap: 2px; cursor: pointer;
       }
@@ -141,29 +143,61 @@ export async function openVideoPip(): Promise<boolean> {
     bars.forEach((b, i) => b.classList.toggle('on', i < filled));
   };
 
-  // Show bottom bar briefly on tap/click or when hovered at the bottom, never blocking center video.
+  // Show bottom bar only on explicit tap/click inside the PiP window; hide on blur/minimize.
   let hideTimer: number | null = null;
+  const hideControls = () => {
+    if (hideTimer !== null) win.clearTimeout(hideTimer);
+    hideTimer = null;
+    root.classList.remove('show-controls');
+  };
   const flashControls = () => {
     root.classList.add('show-controls');
     if (hideTimer !== null) win.clearTimeout(hideTimer);
-    hideTimer = win.setTimeout(() => root.classList.remove('show-controls'), 2000);
+    hideTimer = win.setTimeout(hideControls, 2500);
   };
 
   host.addEventListener('click', () => {
     if (root.classList.contains('show-controls')) {
       usePlayer.getState().togglePlay();
+      flashControls();
     } else {
       flashControls();
     }
   });
-  win.document.getElementById('vp-bar')?.addEventListener('pointerenter', () => {
-    if (hideTimer !== null) win.clearTimeout(hideTimer);
-    root.classList.add('show-controls');
-  });
-  win.document.getElementById('vp-bar')?.addEventListener('pointerleave', flashControls);
+  win.addEventListener('blur', hideControls);
 
-  win.document.getElementById('vp-prev')?.addEventListener('click', () => usePlayer.getState().previous());
-  win.document.getElementById('vp-next')?.addEventListener('click', () => usePlayer.getState().next());
+  win.document.getElementById('vp-prev')?.addEventListener('click', () => {
+    const ytq = useYouTubeQueue.getState();
+    if (ytq.active) {
+      const prev = ytq.prevItem();
+      if (prev) {
+        void usePlayer.getState().playVideo(prev.id, {
+          title: prev.title,
+          artist: prev.artists[0]?.name ?? prev.subtitle,
+          artworkUrl: prev.thumbnail,
+          durationSec: prev.durationSec ?? undefined,
+        });
+        return;
+      }
+    }
+    usePlayer.getState().previous();
+  });
+  win.document.getElementById('vp-next')?.addEventListener('click', () => {
+    const ytq = useYouTubeQueue.getState();
+    if (ytq.active) {
+      const next = ytq.nextItem();
+      if (next) {
+        void usePlayer.getState().playVideo(next.id, {
+          title: next.title,
+          artist: next.artists[0]?.name ?? next.subtitle,
+          artworkUrl: next.thumbnail,
+          durationSec: next.durationSec ?? undefined,
+        });
+        return;
+      }
+    }
+    usePlayer.getState().next();
+  });
   win.document.getElementById('vp-play')?.addEventListener('click', () => usePlayer.getState().togglePlay());
   win.document.getElementById('vp-mute')?.addEventListener('click', () => {
     usePlayer.getState().toggleMute();
