@@ -288,7 +288,10 @@ export function FullScreenPlayer() {
       {/* Held still under a music video on its own, which covers it. */}
       <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing && !theater} />
       {theater && (
-        <div className="absolute inset-0 animate-fade-in bg-black">
+        <div
+          className="absolute inset-0 animate-fade-in bg-black"
+          onClick={() => usePlayer.getState().togglePlay()}
+        >
           <VideoSurface fit="contain" className="size-full" />
         </div>
       )}

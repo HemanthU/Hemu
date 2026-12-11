@@ -11,18 +11,20 @@ describe('contentFilter', () => {
   });
 
   it('filters explicit and AI tracks when toggles are enabled', () => {
-    const explicitTrack = { title: 'Song', artists: [{ id: null, name: 'Artist' }], explicit: true };
-    const aiTrack = { title: 'Song (AI Cover)', artists: [{ id: null, name: 'Artist' }], explicit: false };
-    const cleanTrack = { title: 'Song', artists: [{ id: null, name: 'Artist' }], explicit: false };
+    const base = { autoSkipDuplicates: false, autoSkipDisliked: false, dislikedIds: [] as string[] };
+    const explicitTrack = { videoId: 'v1', title: 'Song', artists: [{ id: null, name: 'Artist' }], explicit: true };
+    const aiTrack = { videoId: 'v2', title: 'Song (AI Cover)', artists: [{ id: null, name: 'Artist' }], explicit: false };
+    const cleanTrack = { videoId: 'v3', title: 'Song', artists: [{ id: null, name: 'Artist' }], explicit: false };
 
-    expect(isTrackAllowed(explicitTrack, { hideExplicit: false, hideAiGenerated: false })).toBe(true);
-    expect(isTrackAllowed(explicitTrack, { hideExplicit: true, hideAiGenerated: false })).toBe(false);
-    expect(isTrackAllowed(aiTrack, { hideExplicit: false, hideAiGenerated: true })).toBe(false);
-    expect(isTrackAllowed(cleanTrack, { hideExplicit: true, hideAiGenerated: true })).toBe(true);
+    expect(isTrackAllowed(explicitTrack, { ...base, hideExplicit: false, hideAiGenerated: false })).toBe(true);
+    expect(isTrackAllowed(explicitTrack, { ...base, hideExplicit: true, hideAiGenerated: false })).toBe(false);
+    expect(isTrackAllowed(aiTrack, { ...base, hideExplicit: false, hideAiGenerated: true })).toBe(false);
+    expect(isTrackAllowed(cleanTrack, { ...base, hideExplicit: true, hideAiGenerated: true })).toBe(true);
   });
 
   it('filters music items uniformly', () => {
-    expect(isItemAllowed({ title: 'Track [AI]', subtitle: 'Bot', explicit: false }, { hideExplicit: false, hideAiGenerated: true })).toBe(false);
-    expect(isItemAllowed({ title: 'Track', subtitle: 'Artist', explicit: true }, { hideExplicit: true, hideAiGenerated: false })).toBe(false);
+    const base = { autoSkipDuplicates: false, autoSkipDisliked: false, dislikedIds: [] as string[] };
+    expect(isItemAllowed({ title: 'Track [AI]', subtitle: 'Bot', explicit: false }, { ...base, hideExplicit: false, hideAiGenerated: true })).toBe(false);
+    expect(isItemAllowed({ title: 'Track', subtitle: 'Artist', explicit: true }, { ...base, hideExplicit: true, hideAiGenerated: false })).toBe(false);
   });
 });

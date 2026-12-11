@@ -84,6 +84,48 @@ export async function fetchSearch(query: string): Promise<SearchResults> {
   return mapSearch(await yt.music.search(query));
 }
 
+/** Regular YouTube (`youtube.com`) video search so any YouTube video can be played. */
+export async function searchYouTubeVideos(query: string): Promise<MusicItem[]> {
+  const yt = await getInnertube();
+  const res = await yt.search(query, { type: 'video' });
+  const videos = (res.videos ?? []).filter((v) => v.type === 'Video');
+  const out: MusicItem[] = [];
+  for (const raw of videos) {
+    const v = raw as {
+      id?: string;
+      video_id?: string;
+      title?: { toString?: () => string; text?: string };
+      author?: { id?: string; name?: string };
+      duration?: { seconds?: number; text?: string };
+      view_count?: { toString?: () => string; text?: string };
+      short_view_count?: { toString?: () => string; text?: string };
+      published?: { toString?: () => string; text?: string };
+      thumbnails?: { url?: string }[];
+    };
+    const id = v.id ?? v.video_id;
+    if (!id) continue;
+    const title = v.title?.text ?? v.title?.toString?.() ?? '';
+    const authorName = v.author?.name ?? '';
+    const views = v.short_view_count?.text ?? v.short_view_count?.toString?.() ?? v.view_count?.text ?? '';
+    const published = v.published?.text ?? v.published?.toString?.() ?? '';
+    const subtitle = [authorName, views, published].filter(Boolean).join(' • ');
+    const thumb = v.thumbnails?.[0]?.url ?? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`;
+    out.push({
+      kind: 'video',
+      id,
+      title,
+      subtitle,
+      artists: authorName ? [{ name: authorName, id: v.author?.id ?? null }] : [],
+      album: null,
+      thumbnail: thumb,
+      wide: true,
+      durationSec: typeof v.duration?.seconds === 'number' ? v.duration.seconds : null,
+      explicit: false,
+    });
+  }
+  return out;
+}
+
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
 export async function searchSongs(query: string): Promise<Track[]> {
   const yt = await getMusicClient();

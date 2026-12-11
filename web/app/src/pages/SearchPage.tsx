@@ -8,10 +8,11 @@ import { SearchField } from '@/components/music/SearchField';
 import { Shelves } from '@/components/music/ShelfView';
 import { TrackMenu } from '@/components/music/TrackMenu';
 import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States';
-import { useCategories, useSearch, useYouTubeReady } from '@/data/music/queries';
+import { useCategories, useSearch, useYouTubeReady, useYouTubeVideoSearch } from '@/data/music/queries';
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
+import { useUi } from '@/state/ui';
 
 const KIND_LABEL: Record<MusicItem['kind'], string> = {
   song: 'Song',
@@ -148,11 +149,85 @@ function Landing() {
   return <CategoryTiles groups={categories.data.map((g) => ({ ...g, title: g.title || 'Browse Categories' }))} />;
 }
 
+function formatVideoDuration(sec: number | null): string {
+  if (!sec || sec <= 0) return '';
+  const h = Math.floor(sec / 3600);
+  const m = Math.floor((sec % 3600) / 60);
+  const s = Math.floor(sec % 60);
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function YouTubeVideoResults({ query }: { query: string }) {
+  const search = useYouTubeVideoSearch(query, true);
+  if (search.isError) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
+  if (!search.data) {
+    return (
+      <div className="mx-(--body-gutter) mt-6 grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1" aria-busy="true">
+        {Array.from({ length: 9 }, (_, i) => (
+          <div key={i} className="flex flex-col gap-2">
+            <SkeletonBlock aspectRatio="16 / 9" radius="var(--radius-artwork-medium)" />
+            <SkeletonLine lineHeight={18} fontSize={14} width="85%" />
+            <SkeletonLine lineHeight={14} fontSize={12} width="55%" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+  if (!search.data.length) {
+    return <EmptyState title="No Videos Found" detail={`No YouTube videos matched “${query}”.`} />;
+  }
+  return (
+    <section aria-label="YouTube Videos" className="mx-(--body-gutter) mt-4 mb-10">
+      <div className="grid grid-cols-3 gap-5 max-lg:grid-cols-2 max-sm:grid-cols-1">
+        {search.data.map((item) => {
+          const dur = formatVideoDuration(item.durationSec);
+          return (
+            <button
+              key={item.id}
+              type="button"
+              className="group flex flex-col gap-2 text-left"
+              onClick={() => {
+                playTrack(item);
+                useUi.getState().setFullScreen(true);
+              }}
+            >
+              <div className="relative aspect-video w-full overflow-hidden rounded-[var(--radius-artwork-medium)] bg-quinary">
+                <Artwork src={item.thumbnail} displayWidth={480} aspect={16 / 9} radius="var(--radius-artwork-medium)" />
+                {dur && (
+                  <span className="absolute right-2 bottom-2 rounded bg-black/80 px-1.5 py-0.5 text-[11px] font-medium text-white">
+                    {dur}
+                  </span>
+                )}
+              </div>
+              <div className="min-w-0 px-0.5">
+                <div className="line-clamp-2 text-[14px] font-medium leading-snug text-primary group-hover:underline">
+                  {item.title}
+                </div>
+                {item.subtitle && (
+                  <div className="mt-0.5 truncate text-[12px] text-secondary">{item.subtitle}</div>
+                )}
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 /** Search (report §6): a sticky bar with the field, then categories or grouped results. */
 export default function SearchPage() {
   const { missing } = useYouTubeReady();
   const [params, setParams] = useSearchParams();
   const query = params.get('q') ?? '';
+  const mode = params.get('mode') === 'yt' ? 'yt' : 'music';
+  const setMode = (next: 'music' | 'yt') => {
+    const p: Record<string, string> = {};
+    if (query) p.q = query;
+    if (next === 'yt') p.mode = 'yt';
+    setParams(p);
+  };
 
   return (
     <>
@@ -161,10 +236,44 @@ export default function SearchPage() {
         a layer behind it, not on the bar: an element with a backdrop-filter is a backdrop root, so
         the suggestions inside it could only blur the bar itself and showed the page underneath unblurred.
       */}
-      <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex justify-center px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
-        <SearchField initial={query} onSearch={(q) => setParams(q ? { q } : {})} />
+      <div className="sticky top-0 z-[calc(var(--z-default)+5)] flex flex-wrap items-center justify-center gap-3 px-(--body-gutter) py-3 before:absolute before:inset-0 before:-z-1 before:bg-header-material before:[backdrop-filter:saturate(180%)_blur(20px)]">
+        <SearchField
+          initial={query}
+          onSearch={(q) => {
+            const p: Record<string, string> = {};
+            if (q) p.q = q;
+            if (mode === 'yt') p.mode = 'yt';
+            setParams(p);
+          }}
+        />
+        <div className="flex items-center gap-1 rounded-full bg-quinary p-1 text-xs font-medium" role="tablist" aria-label="Search source">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'music'}
+            className={`rounded-full px-3 py-1 transition-colors ${mode === 'music' ? 'bg-key text-white' : 'text-secondary hover:text-primary'}`}
+            onClick={() => setMode('music')}
+          >
+            Music
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'yt'}
+            className={`rounded-full px-3 py-1 transition-colors ${mode === 'yt' ? 'bg-key text-white' : 'text-secondary hover:text-primary'}`}
+            onClick={() => setMode('yt')}
+          >
+            YouTube Videos
+          </button>
+        </div>
       </div>
-      {missing ? <NeedsExtension what="and search YouTube Music" /> : query ? <Results query={query} /> : <Landing />}
+      {missing ? (
+        <NeedsExtension what="and search YouTube Music" />
+      ) : query ? (
+        mode === 'yt' ? <YouTubeVideoResults query={query} /> : <Results query={query} />
+      ) : (
+        <Landing />
+      )}
     </>
   );
 }
