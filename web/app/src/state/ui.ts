@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 
 export type SidePanel = 'up-next' | 'lyrics' | null;
+export type FullScreenPanel = 'lyrics' | 'queue' | null;
 export type ThemePreset = 'frosted' | 'oled' | 'indigo' | 'emerald' | 'amber';
 
 interface UiState {
@@ -11,6 +12,9 @@ interface UiState {
   /** The full-screen player: artwork, controls and lyrics over the artwork's mesh (report §7). */
   fullScreen: boolean;
   setFullScreen: (open: boolean) => void;
+  /** Active right-hand column inside the full-screen player (lyrics, queue, or null). */
+  fullScreenPanel: FullScreenPanel;
+  setFullScreenPanel: (panel: FullScreenPanel) => void;
   /** Ctrl+K Command Palette. */
   commandPaletteOpen: boolean;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -131,6 +135,8 @@ export const useUi = create<UiState>()((set) => ({
   closeSidePanel: () => set({ sidePanel: null }),
   fullScreen: false,
   setFullScreen: (fullScreen) => set({ fullScreen }),
+  fullScreenPanel: 'lyrics',
+  setFullScreenPanel: (fullScreenPanel) => set({ fullScreenPanel }),
   commandPaletteOpen: false,
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   shortcutsOpen: false,
