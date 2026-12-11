@@ -1,5 +1,6 @@
 import { Flame, Play, Search } from 'lucide-react';
 import { useState } from 'react';
+import { useNavigate } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
@@ -7,7 +8,6 @@ import { EmptyState, LoadError, NeedsExtension } from '@/components/music/States
 import { playTrack } from '@/components/music/play';
 import { useYouTubeFeed, useYouTubeReady, useYouTubeVideoSearch } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
-import { useUi } from '@/state/ui';
 
 const CATEGORIES = ['All', 'Shorts', 'Music', 'Gaming', 'Tech', 'Podcasts', 'Movies'] as const;
 
@@ -20,16 +20,17 @@ function formatDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-function openVideo(item: MusicItem) {
-  playTrack(item);
-  useUi.getState().setFullScreen(true);
-}
-
 export default function YouTubePage() {
+  const navigate = useNavigate();
   const { missing } = useYouTubeReady();
   const [category, setCategory] = useState<string>('All');
   const [draft, setDraft] = useState('');
   const [query, setQuery] = useState('');
+
+  const handleOpenVideo = (item: MusicItem) => {
+    playTrack(item);
+    navigate(`/watch/${item.id}`);
+  };
 
   const feed = useYouTubeFeed(category);
   const search = useYouTubeVideoSearch(query, query.trim().length > 0);
@@ -131,7 +132,7 @@ export default function YouTubePage() {
               <button
                 key={item.id}
                 type="button"
-                onClick={() => openVideo(item)}
+                onClick={() => handleOpenVideo(item)}
                 className="group flex flex-col gap-1.5 text-left"
               >
                 <div className="relative aspect-[9/16] w-full overflow-hidden rounded-xl bg-quinary">
@@ -159,7 +160,7 @@ export default function YouTubePage() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => openVideo(item)}
+                  onClick={() => handleOpenVideo(item)}
                   className="group flex flex-col gap-2 text-left"
                 >
                   <div className="relative aspect-video w-full overflow-hidden rounded-xl bg-quinary">

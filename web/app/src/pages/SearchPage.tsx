@@ -1,4 +1,4 @@
-import { useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { Artwork } from '@/components/music/Artwork';
 import { CategoryTiles } from '@/components/music/CategoryTiles';
@@ -12,7 +12,6 @@ import { useCategories, useSearch, useYouTubeReady, useYouTubeVideoSearch } from
 import type { MusicItem, SearchResults, Shelf } from '@/data/music/types';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { ShelfSkeleton } from '@/skeletons/ShelfSkeleton';
-import { useUi } from '@/state/ui';
 
 const KIND_LABEL: Record<MusicItem['kind'], string> = {
   song: 'Song',
@@ -159,6 +158,7 @@ function formatVideoDuration(sec: number | null): string {
 }
 
 function YouTubeVideoResults({ query }: { query: string }) {
+  const navigate = useNavigate();
   const search = useYouTubeVideoSearch(query, true);
   if (search.isError) return <LoadError error={search.error} onRetry={() => void search.refetch()} />;
   if (!search.data) {
@@ -189,7 +189,7 @@ function YouTubeVideoResults({ query }: { query: string }) {
               className="group flex flex-col gap-2 text-left"
               onClick={() => {
                 playTrack(item);
-                useUi.getState().setFullScreen(true);
+                navigate(`/watch/${item.id}`);
               }}
             >
               <div className="relative aspect-video w-full overflow-hidden rounded-[var(--radius-artwork-medium)] bg-quinary">

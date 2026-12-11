@@ -71,12 +71,28 @@ export function getVideoElement(): HTMLVideoElement {
     element = document.createElement('video');
     element.muted = true;
     element.playsInline = true;
-    element.disablePictureInPicture = true;
+    element.disablePictureInPicture = false;
     element.setAttribute('aria-hidden', 'true');
     // For browser-driven tests, next to __bcAudio.
     if (import.meta.env.DEV) Object.assign(window, { __bcVideo: element });
   }
   return element;
+}
+
+export async function togglePictureInPicture(): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  if (document.pictureInPictureElement) {
+    await document.exitPictureInPicture().catch(() => {});
+    return false;
+  }
+  const el = getVideoElement();
+  if (!el.requestPictureInPicture || el.readyState === 0) return false;
+  try {
+    await el.requestPictureInPicture();
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export type VideoFit = 'cover' | 'contain';

@@ -11,6 +11,9 @@ interface UiState {
   /** The full-screen player: artwork, controls and lyrics over the artwork's mesh (report §7). */
   fullScreen: boolean;
   setFullScreen: (open: boolean) => void;
+  /** Ctrl+K Command Palette. */
+  commandPaletteOpen: boolean;
+  setCommandPaletteOpen: (open: boolean) => void;
   /** The sidebar as a drawer, below 484px where it's otherwise hidden. */
   drawerOpen: boolean;
   setDrawerOpen: (open: boolean) => void;
@@ -125,6 +128,8 @@ export const useUi = create<UiState>()((set) => ({
   closeSidePanel: () => set({ sidePanel: null }),
   fullScreen: false,
   setFullScreen: (fullScreen) => set({ fullScreen }),
+  commandPaletteOpen: false,
+  setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   drawerOpen: false,
   setDrawerOpen: (drawerOpen) => set({ drawerOpen }),
   installBannerDismissed: sessionStorage.getItem(BANNER_KEY) === '1',

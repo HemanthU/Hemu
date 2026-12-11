@@ -1,4 +1,4 @@
-import { Maximize, Minimize, X } from 'lucide-react';
+import { Maximize, Minimize, PictureInPicture2, X } from 'lucide-react';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useLocation } from 'react-router';
 import {
@@ -24,7 +24,7 @@ import { useTrackMotion } from '@/data/apple/motionArt';
 import { sizedArtwork } from '@/lib/artwork';
 import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
-import { useHasVideo, useVideo } from '@/state/video';
+import { togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
 import { Credits, PageLink, pageLink } from './Lcd';
 import { LyricsPanel } from './LyricsPanel';
 import { MeshBackdrop } from './MeshBackdrop';
@@ -304,9 +304,19 @@ export function FullScreenPlayer() {
           {videoNotice}
         </div>
       )}
-      {/* The music video's quality, just inside the full-screen button. */}
+      {/* The music video's quality and PiP, just inside the full-screen button. */}
       {video && (
-        <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
+        <>
+          <button
+            className={`${corner} top-4 ${document.fullscreenEnabled ? 'right-34' : 'right-24'}`}
+            aria-label="Picture-in-Picture"
+            title="Picture-in-Picture (P)"
+            onClick={() => void togglePictureInPicture()}
+          >
+            <PictureInPicture2 size={17} />
+          </button>
+          <VideoQuality className={`absolute top-[18px] z-1${hidden}${document.fullscreenEnabled ? ' right-15' : ' right-5'}`} />
+        </>
       )}
       {document.fullscreenEnabled && (
         <button

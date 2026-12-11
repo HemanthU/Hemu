@@ -36,6 +36,7 @@ export const pages: PageRoute[] = [
   { path: '/smart-playlists', load: () => import('@/pages/SmartPlaylistsPage'), skeleton: <PlainSkeleton /> },
   { path: '/radio', load: () => import('@/pages/RadioPage'), skeleton: <PlainSkeleton /> },
   { path: '/youtube', load: () => import('@/pages/YouTubePage'), skeleton: <PlainSkeleton /> },
+  { path: '/watch/:id', load: () => import('@/pages/WatchPage'), skeleton: <PlainSkeleton /> },
   { path: '/spotify', load: () => import('@/pages/SpotifyPage'), skeleton: <PlainSkeleton /> },
   { path: '/spotify/playlist/:id', load: () => import('@/pages/SpotifyPlaylistPage'), skeleton: <PlaylistSkeleton /> },
   { path: '/settings', load: () => import('@/pages/SettingsPage'), skeleton: <PlainSkeleton /> },
@@ -43,7 +44,6 @@ export const pages: PageRoute[] = [
   { path: '/settings/listen-together', load: () => import('@/pages/ListenTogetherPage'), skeleton: <PlainSkeleton /> },
   { path: '/invite/:code', load: () => import('@/pages/ListenTogetherPage'), skeleton: <PlainSkeleton /> },
   { path: '/extension', load: () => import('@/pages/ExtensionPage'), skeleton: <PlainSkeleton /> },
-  { path: '/debug', load: () => import('@/pages/DebugPage'), skeleton: <PlainSkeleton /> },
 ];
 
 export const notFound: PageRoute = { path: '*', load: () => import('@/pages/NotFoundPage'), skeleton: <PlainSkeleton /> };

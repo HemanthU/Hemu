@@ -222,6 +222,49 @@ export async function fetchYouTubeFeed(category = 'All'): Promise<YouTubeFeedDat
   return { videos, shorts };
 }
 
+export interface YouTubeWatchInfo {
+  videoId: string;
+  title: string;
+  channel: string;
+  viewCount: string;
+  description: string;
+  related: MusicItem[];
+}
+
+/** Fetches YouTube watch metadata (description, channel, views) + related ("Up Next") videos. */
+export async function fetchYouTubeWatchInfo(videoId: string): Promise<YouTubeWatchInfo> {
+  const yt = await getInnertube();
+  const info = await yt.getInfo(videoId);
+  const basic = info.basic_info as {
+    title?: string;
+    author?: string;
+    view_count?: number;
+    short_description?: string;
+  };
+  const related: MusicItem[] = [];
+  const seen = new Set<string>([videoId]);
+  const feed = (info as { watch_next_feed?: unknown[] }).watch_next_feed ?? [];
+  for (const raw of feed) {
+    const mapped = mapYouTubeVideoNode(raw);
+    if (mapped && !seen.has(mapped.id)) {
+      seen.add(mapped.id);
+      related.push(mapped);
+    }
+  }
+  const views =
+    typeof basic.view_count === 'number' && basic.view_count > 0
+      ? `${basic.view_count.toLocaleString()} views`
+      : '';
+  return {
+    videoId,
+    title: basic.title ?? '',
+    channel: basic.author ?? '',
+    viewCount: views,
+    description: basic.short_description ?? '',
+    related,
+  };
+}
+
 /** YouTube Music's Songs shelf for [query]: what an import or a match is chosen from. */
 export async function searchSongs(query: string): Promise<Track[]> {
   const yt = await getMusicClient();

@@ -24,6 +24,7 @@ import {
   fetchLikeStatus,
   fetchPlaylist,
   fetchYouTubeFeed,
+  fetchYouTubeWatchInfo,
   searchYouTubeVideos,
   fetchPlaylistOptions,
   fetchSearch,
@@ -56,6 +57,8 @@ export const youtubeVideoSearchQuery = (query: string) =>
   queryOptions({ queryKey: ['youtube', 'videos', query], queryFn: () => searchYouTubeVideos(query), staleTime: STALE });
 export const youtubeFeedQuery = (category: string) =>
   queryOptions({ queryKey: ['youtube', 'feed', category], queryFn: () => fetchYouTubeFeed(category), staleTime: STALE });
+export const youtubeWatchQuery = (videoId: string) =>
+  queryOptions({ queryKey: ['youtube', 'watch', videoId], queryFn: () => fetchYouTubeWatchInfo(videoId), staleTime: STALE });
 export const browseQuery = (link: BrowseLink) =>
   queryOptions({ queryKey: ['music', 'browse', link.browseId, link.params], queryFn: () => fetchBrowse(link), staleTime: STALE });
 
@@ -127,6 +130,13 @@ export function useYouTubeVideoSearch(query: string, enabled = true) {
 export function useYouTubeFeed(category: string) {
   const { ready } = useYouTubeReady();
   return useQuery({ ...youtubeFeedQuery(category), enabled: ready });
+}
+export function useYouTubeWatchInfo(videoId: string | null | undefined) {
+  const { ready } = useYouTubeReady();
+  return useQuery({
+    ...youtubeWatchQuery(videoId ?? ''),
+    enabled: ready && !!videoId,
+  });
 }
 export function useBrowse(link: BrowseLink) {
   const { ready } = useYouTubeReady();
