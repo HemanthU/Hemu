@@ -106,6 +106,13 @@ export default function WatchPage() {
   const upcomingYt = ytIndex >= 0 ? ytItems.slice(ytIndex + 1) : ytItems;
 
   useEffect(() => {
+    if (!menuOpen) return;
+    const onPointerDown = () => setMenuOpen(null);
+    document.addEventListener('pointerdown', onPointerDown);
+    return () => document.removeEventListener('pointerdown', onPointerDown);
+  }, [menuOpen]);
+
+  useEffect(() => {
     useYouTubeQueue.getState().setActive(true);
     return () => useYouTubeQueue.getState().setActive(false);
   }, []);
@@ -365,7 +372,7 @@ export default function WatchPage() {
             <WaveformScrubber compact liveSync={false} className="mx-2 min-w-[80px] flex-1 max-sm:hidden" />
           )}
 
-          <div className="relative flex flex-none items-center gap-1">
+          <div className="relative flex flex-none items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
             {/* Speed Picker */}
             <div className="relative">
               <button

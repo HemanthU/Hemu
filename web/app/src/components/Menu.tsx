@@ -23,23 +23,26 @@ interface MenuProps {
 export function Menu({ anchor, placement = 'below-end', onClose, label, matchWidth, children }: MenuProps) {
   const panel = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<React.CSSProperties>({ visibility: 'hidden' });
+  const inFullScreen = Boolean(anchor.closest('[data-full-screen]'));
 
   useLayoutEffect(() => {
     const rect = anchor.getBoundingClientRect();
     const gap = 6;
     const width = matchWidth ? { minWidth: rect.width } : {};
-    const above = { bottom: window.innerHeight - rect.top + gap, maxHeight: rect.top - 2 * gap, ...width };
+    const wantsAbove = placement === 'above-start' || placement === 'above-end';
+    const spaceAbove = rect.top - 2 * gap;
+    const spaceBelow = window.innerHeight - rect.bottom - 2 * gap;
+    const useAbove = wantsAbove && (spaceAbove >= 220 || spaceAbove >= spaceBelow);
+    const above = { bottom: window.innerHeight - rect.top + gap, maxHeight: Math.max(160, spaceAbove), ...width };
+    const below = { top: rect.bottom + gap, maxHeight: Math.max(160, spaceBelow), ...width };
     setPosition(
-      placement === 'above-start'
-        ? { left: Math.max(8, rect.left), ...above }
-        : placement === 'above-end'
-          ? { right: Math.max(8, window.innerWidth - rect.right), ...above }
-          : {
-              right: Math.max(8, window.innerWidth - rect.right),
-              top: rect.bottom + gap,
-              maxHeight: window.innerHeight - rect.bottom - 2 * gap,
-              ...width,
-            },
+      useAbove
+        ? placement === 'above-start'
+          ? { left: Math.max(8, rect.left), ...above }
+          : { right: Math.max(8, window.innerWidth - rect.right), ...above }
+        : placement === 'above-start'
+          ? { left: Math.max(8, rect.left), ...below }
+          : { right: Math.max(8, window.innerWidth - rect.right), ...below },
     );
   }, [anchor, placement, matchWidth]);
 
@@ -71,21 +74,24 @@ export function Menu({ anchor, placement = 'below-end', onClose, label, matchWid
     };
   }, [anchor, onClose]);
 
+  const portalTarget = (typeof document !== 'undefined' && document.fullscreenElement) || document.body;
+
   return createPortal(
     <>
       <div className="fixed inset-0 z-[calc(var(--z-contextual-menus)-1)]" onPointerDown={onClose} aria-hidden="true" />
       <div
         ref={panel}
         // Apple's amp-contextual-menu (report §8).
-        className="fixed z-(--z-contextual-menus) max-w-[300px] min-w-[185px] animate-menu-in overflow-y-auto rounded-[10px] bg-thick-material p-[5px] shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
+        className="fixed z-(--z-contextual-menus) max-w-[300px] min-w-[185px] animate-menu-in overflow-y-auto rounded-[10px] bg-thick-material p-[5px] text-primary shadow-[0_0_0_0.5px_var(--vibrantDivider),0_10px_40px_var(--glassMaterialShadowColor)] [backdrop-filter:saturate(2.2)_blur(32px)]"
         style={position}
         role="menu"
         aria-label={label}
+        data-full-screen={inFullScreen || undefined}
       >
         {children}
       </div>
     </>,
-    document.body,
+    portalTarget,
   );
 }
 

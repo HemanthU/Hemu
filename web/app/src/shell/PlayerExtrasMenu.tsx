@@ -88,8 +88,10 @@ export function PlayerControlMenuItems({
         icon={<PictureInPicture2 size={15} />}
         onSelect={() => {
           onClose();
-          void toggleMiniWidget().then((opened) => {
-            showToast(opened ? 'Mini player opened' : 'Mini player closed');
+          void toggleMiniWidget().then((result) => {
+            if (result === 'opened') showToast('Mini player opened');
+            else if (result === 'closed') showToast('Mini player closed');
+            else showToast('Floating mini player is not supported or was blocked by your browser', 'error', 3500);
           });
         }}
       >

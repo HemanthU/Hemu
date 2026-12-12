@@ -228,7 +228,7 @@ function renderWidget(win: Window) {
   updateWaveform(win);
 }
 
-export async function toggleMiniWidget(): Promise<boolean> {
+export async function toggleMiniWidget(): Promise<'opened' | 'closed' | 'unavailable'> {
   // Prefer the frameless native Always-on-Top window when running via local desktop launcher
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     try {
@@ -238,10 +238,10 @@ export async function toggleMiniWidget(): Promise<boolean> {
         const data = (await res.json()) as { open?: boolean };
         if (data.open) {
           startNativeSync();
-          return true;
+          return 'opened';
         }
         stopNativeSync();
-        return false;
+        return 'closed';
       }
     } catch {
       // Fall back to browser PiP window
@@ -256,18 +256,23 @@ export async function toggleMiniWidget(): Promise<boolean> {
     if (progressTimer !== null) clearInterval(progressTimer);
     progressTimer = null;
     lastArtUrl = null;
-    return false;
+    return 'closed';
   }
 
   const pip = (window as unknown as {
     documentPictureInPicture?: { requestWindow: (opts: { width: number; height: number }) => Promise<Window> };
   }).documentPictureInPicture;
 
-  const win = pip
-    ? await pip.requestWindow({ width: 410, height: 108 })
-    : window.open('', 'bitchord-mini-widget', 'width=410,height=116,resizable=yes');
+  let win: Window | null = null;
+  try {
+    win = pip
+      ? await pip.requestWindow({ width: 410, height: 108 })
+      : window.open('', 'bitchord-mini-widget', 'width=410,height=116,resizable=yes');
+  } catch {
+    win = null;
+  }
 
-  if (!win) return false;
+  if (!win) return 'unavailable';
   activePipWindow = win;
   lastArtUrl = null;
 
@@ -433,5 +438,5 @@ export async function toggleMiniWidget(): Promise<boolean> {
     progressTimer = null;
     lastArtUrl = null;
   });
-  return true;
+  return 'opened';
 }
