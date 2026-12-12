@@ -879,8 +879,8 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     const track = await deck.engine.load(entry.track.videoId, { startSec, autoplay });
     if (token !== loadToken) return;
     applyTrack(track, entry.track);
-    if (!autoplay) usePlayer.setState({ status: 'paused' });
-    else if (!deck.audio.paused) usePlayer.setState({ status: 'playing' });
+    if (!autoplay || deck.audio.paused) usePlayer.setState({ status: 'paused' });
+    else usePlayer.setState({ status: 'playing' });
     afterTrackStarted();
     syncAutomix();
   } catch (error) {
@@ -929,8 +929,12 @@ function planNext(auto: boolean): NextPlan | null {
 async function advance(auto: boolean): Promise<void> {
   let plan = planNext(auto);
   if (!plan && usePlayer.getState().autoplay) {
-    await refillAutoplay(true);
-    plan = planNext(auto);
+    try {
+      await refillAutoplay(true);
+      plan = planNext(auto);
+    } catch {
+      // Fall through to pause cleanly when autoplay refill fails.
+    }
   }
   if (!plan) {
     // The end: leave the last track loaded and paused, as a music app does.
@@ -1269,18 +1273,41 @@ export function onTrackEnded(listener: () => void): () => void {
 function bindElement(deck: Deck, n: number) {
   const element = deck.audio;
   const inFront = () => active === n;
+  let endedDispatchedForTime = -1;
   const set = (status: PlayerStatus) => {
     if (!inFront() || holding) return;
     if (usePlayer.getState().status === 'error' && status !== 'playing') return;
     usePlayer.setState({ status });
   };
+  const handleTrackEnd = () => {
+    if (!inFront() || holding) return;
+    if (Math.abs(element.currentTime - endedDispatchedForTime) < 0.5 && element.currentTime > 1) return;
+    endedDispatchedForTime = element.currentTime;
+    endedListeners.forEach((listener) => listener());
+    if (usePlayer.getState().sleepTimerMode === 'end-of-track') {
+      usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null, status: 'paused' });
+      return;
+    }
+    if (fade?.pending) cancelCrossfade();
+    if (graph?.dj.forceHandoff()) return;
+    void advance(true).then(intent);
+  };
   element.addEventListener('playing', () => {
     userPaused = false;
+    endedDispatchedForTime = -1;
     set('playing');
   });
   element.addEventListener('pause', () => {
     // player.unload() during track switching fires a synthetic pause; ignore it while loading.
     if (!element.ended && usePlayer.getState().status !== 'loading') {
+      const nearEnd =
+        Number.isFinite(element.duration) &&
+        element.duration > 5 &&
+        element.currentTime >= element.duration - 0.75;
+      if (inFront() && !holding && !userPaused && nearEnd) {
+        handleTrackEnd();
+        return;
+      }
       const now = Date.now();
       if (
         inFront() &&
@@ -1298,23 +1325,7 @@ function bindElement(deck: Deck, n: number) {
     }
   });
   element.addEventListener('waiting', () => set('buffering'));
-  element.addEventListener('ended', () => {
-    if (!inFront() || holding) return;
-    endedListeners.forEach((listener) => listener());
-    if (usePlayer.getState().sleepTimerMode === 'end-of-track') {
-      usePlayer.setState({ sleepTimerMode: 'off', sleepTimerEnd: null, status: 'paused' });
-      return;
-    }
-    // The track ran out before the crossfade's next one could start: give up
-    // on the fade and play the next track here. Waiting on it was silence for
-    // as long as that load took, which on a slow or failing load (each client
-    // gets 15 s for first audio) came to half a minute.
-    if (fade?.pending) cancelCrossfade();
-    // AutoMix's outgoing track ran out before the blend's midpoint (a stall): the incoming one is already playing.
-    if (graph?.dj.forceHandoff()) return;
-    // The queue moving on by itself is the user's intent, as far as a party is concerned.
-    void advance(true).then(intent);
-  });
+  element.addEventListener('ended', handleTrackEnd);
   element.addEventListener('timeupdate', () => {
     if (!inFront()) return;
     maybeCrossfade();
