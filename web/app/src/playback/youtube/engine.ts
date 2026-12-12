@@ -8,6 +8,7 @@ import { getOfflineTrack } from '../offlineCache';
 import { botguard } from './botguard';
 import { getBridge } from '@/extension/bridge';
 import { ytAuthSnapshot } from '@/extension/useYtAuth';
+import { useYouTubeQueue } from '@/state/youtubeQueue';
 import { getInnertube, getSignedInnertube } from './innertube';
 import {
   CLIENT_ATTEMPTS,
@@ -60,10 +61,9 @@ export interface VideoStream {
 }
 
 /**
- * A square picture is YouTube's art track (a song): the album artwork as a
- * still video. Only a wider picture is a music video worth playing.
+ * A square picture (1:1) in Music mode is usually YouTube's art track (a song).
+ * Portrait Shorts and landscape videos are kept.
  */
-const MIN_VIDEO_ASPECT = 1.2;
 
 export class SupersededError extends Error {
   override readonly name = 'SupersededError';
@@ -277,7 +277,7 @@ export class YouTubeEngine {
     this.checkCurrent(generation);
     const selected = this.selectAudio(player);
     const format = `${selected.label} ${mode}`;
-    if (direct) this.direct = resolved;
+    if (direct || hasDirectVideo(info)) this.direct = resolved;
 
     if (autoplay) {
       await this.audio.play().catch((error: unknown) => {
@@ -352,7 +352,20 @@ export class YouTubeEngine {
    * manifest cut down to them.
    */
   async videoStream(height: number | null = null): Promise<VideoStream | null> {
-    const resolved = this.direct;
+    let resolved = this.direct;
+    if (!resolved && this.current) {
+      const cur = this.current;
+      try {
+        const yt = cur.signed ? await getSignedInnertube() : (this.yt ?? (await getInnertube()));
+        const candidate = await resolvePlayer(yt, cur.videoId, new Set<PlayerClientName>(['WEB', 'YTMUSIC', 'MWEB']), cur.signed);
+        if (this.current?.videoId === cur.videoId && hasDirectVideo(candidate.info)) {
+          this.direct = candidate;
+          resolved = candidate;
+        }
+      } catch {
+        // Fall through: no direct video stream available.
+      }
+    }
     if (!resolved) return null;
     const { videoId, client, info } = resolved;
     const allPictures = (info.streaming_data?.adaptive_formats ?? []).filter(
@@ -369,7 +382,9 @@ export class YouTubeEngine {
     });
     const pictures = sdrPictures.length > 0 ? sdrPictures : supportedPictures.length > 0 ? supportedPictures : allPictures;
     const largest = [...pictures].sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
-    if (!largest || largest.width! / largest.height! < MIN_VIDEO_ASPECT) return null;
+    if (!largest) return null;
+    const aspect = largest.width! / largest.height!;
+    if (!useYouTubeQueue.getState().active && aspect >= 0.85 && aspect <= 1.15) return null;
     const heights = [...new Set(pictures.map((f) => f.height!))].sort((a, b) => b - a);
     const wanted = height !== null && heights.includes(height) ? height : null;
     const wantedHasNonAv1 =
@@ -551,6 +566,10 @@ function codecName(codec: string | null): string | null {
 /** Whether the response carries audio URLs to fetch directly (VISIONOS does; the web clients only offer SABR). */
 function hasDirectAudio(info: YT.VideoInfo): boolean {
   return !!info.streaming_data?.adaptive_formats.some((f) => f.has_audio && !f.has_video && (f.url || f.signature_cipher || f.cipher));
+}
+
+function hasDirectVideo(info: YT.VideoInfo): boolean {
+  return !!info.streaming_data?.adaptive_formats.some((f) => f.has_video && !f.has_audio && (f.url || f.signature_cipher || f.cipher));
 }
 
 /** googlevideo saying no to this client, as opposed to pacing or a network blip. */

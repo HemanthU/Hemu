@@ -132,6 +132,15 @@ async function refresh(): Promise<void> {
   loadedQuality = quality;
   const video = getVideoElement();
   try {
+    // SabrStreamingAdapter.dispose() unregisters Shaka's http/https schemes
+    // globally; ensure they are registered before loading the video DASH manifest.
+    for (const scheme of ['http', 'https']) {
+      shaka.net.NetworkingEngine.registerScheme(
+        scheme,
+        shaka.net.HttpFetchPlugin.parse,
+        shaka.net.NetworkingEngine.PluginPriority.FALLBACK,
+      );
+    }
     const shakaPlayer = await ensurePlayer();
     configureQuality(shakaPlayer, quality);
     await shakaPlayer.load(`data:application/dash+xml;base64,${btoa(stream.manifest)}`, resumeAt, 'application/dash+xml');
@@ -141,7 +150,7 @@ async function refresh(): Promise<void> {
         const timeout = setTimeout(() => {
           video.removeEventListener('loadeddata', onData);
           reject(new Error('Timed out waiting for decoded video frame'));
-        }, 4000);
+        }, 15_000);
         const onData = () => {
           clearTimeout(timeout);
           resolve();
