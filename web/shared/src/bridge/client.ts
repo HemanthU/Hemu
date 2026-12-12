@@ -229,28 +229,45 @@ export function relayBridge(target: Window = window): Bridge {
   };
 }
 
-// ---- Local Launcher Server Bridge (zero-extension portable mode) ------------
+// ---- Local / Serverless Proxy Bridge (zero-extension mode) ----------------
+
+function isLocalhost(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  return host === 'localhost' || host === '127.0.0.1';
+}
+
+export function proxyUrl(rawUrl: string): string {
+  const base = isLocalhost() ? '/_proxy' : '/api/proxy';
+  return `${base}?url=${encodeURIComponent(rawUrl)}`;
+}
 
 export function localBridge(): Bridge | null {
   if (typeof window === 'undefined') return null;
-  const host = window.location.hostname;
-  if (host !== 'localhost' && host !== '127.0.0.1') return null;
+  const prefix = isLocalhost() ? '/_bridge' : '/api/bridge';
   return {
     transport: 'local',
     async call(method, params, options) {
       if (method === 'ping') {
-        const res = await fetch('/_bridge/ping', { signal: options?.signal ?? null });
-        if (!res.ok) throw new BridgeCallError('unavailable', `Local bridge ping failed (${res.status})`);
-        return (await res.json()) as ResultOf<typeof method>;
+        const res = await fetch(`${prefix}/ping`, { signal: options?.signal ?? null });
+        const contentType = res.headers.get('content-type') ?? '';
+        if (!res.ok || !contentType.includes('application/json')) {
+          throw new BridgeCallError('unavailable', `Bridge ping failed (${res.status})`);
+        }
+        const data = (await res.json()) as ResultOf<typeof method>;
+        if (!data || typeof (data as { version?: unknown }).version !== 'string') {
+          throw new BridgeCallError('unavailable', 'Invalid bridge ping payload');
+        }
+        return data;
       }
       if (method === 'yt.fetch' || method === 'lyrics.fetch') {
-        const res = await fetch('/_bridge/fetch', {
+        const res = await fetch(`${prefix}/fetch`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(params),
           signal: options?.signal ?? null,
         });
-        if (!res.ok) throw new BridgeCallError('network', `Local bridge fetch failed (${res.status})`);
+        if (!res.ok) throw new BridgeCallError('network', `Bridge fetch failed (${res.status})`);
         return (await res.json()) as ResultOf<typeof method>;
       }
       if (method === 'lyrics.permissions') {
@@ -301,15 +318,15 @@ export async function detectExtension(options: DetectOptions = {}): Promise<Dete
   const candidates: Bridge[] = [];
   const external = options.chromiumExtensionId ? externalBridge(options.chromiumExtensionId) : null;
   if (external) candidates.push(external);
-  const local = localBridge();
-  if (local) candidates.push(local);
   if (typeof window !== 'undefined' && /firefox/i.test(navigator.userAgent)) {
     candidates.push(relayBridge(window));
   }
+  const local = localBridge();
+  if (local) candidates.push(local);
 
   for (const bridge of candidates) {
     try {
-      const info = await bridge.call('ping', {}, { timeoutMs: bridge.transport === 'local' ? 600 : timeoutMs });
+      const info = await bridge.call('ping', {}, { timeoutMs: bridge.transport === 'local' ? 2000 : timeoutMs });
       return { bridge, info };
     } catch {
       // Not on this transport; try the next.

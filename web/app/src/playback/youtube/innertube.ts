@@ -1,4 +1,5 @@
 import type { Innertube, Types } from 'youtubei.js/web';
+import { proxyUrl } from '@bitchord/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { ensureYtAuth, identityOf, noteMusicIdentity } from '@/extension/useYtAuth';
 import { trackLog } from '../trackLog';
@@ -137,7 +138,7 @@ async function simpleRequestFetch(input: RequestInfo | URL, init?: RequestInit):
   if (body != null) headers.set('Content-Type', 'text/plain;charset=UTF-8');
 
   if (getBridge()?.transport === 'local') {
-    return fetch(`/_proxy?url=${encodeURIComponent(url.toString())}`, {
+    return fetch(proxyUrl(url.toString()), {
       method,
       headers,
       body: body ?? null,
