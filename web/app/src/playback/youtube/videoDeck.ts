@@ -22,7 +22,7 @@ const SYNC_EVERY_MS = 250;
  * Start around 720p (~2.5 Mbps) so playback begins quickly without immediate
  * stalls, then let Shaka ABR climb to 1080p once bandwidth is measured.
  */
-const AUTO_START_BPS = 2_500_000;
+const AUTO_START_BPS = 4_500_000;
 
 /**
  * What Auto climbs to: H.264 tops out here on YouTube and every browser
@@ -46,10 +46,8 @@ async function ensurePlayer(): Promise<shaka.Player> {
   const created = new shaka.Player();
   created.configure({
     manifest: { disableAudio: true, disableText: true, disableThumbnails: true },
-    // H.264 first: every browser decodes it in hardware. A picked height above
-    // the H.264 ladder arrives as a manifest with only that height in it
-    // (engine.videoStream), so this falls through to VP9 or AV1 there.
-    preferredVideoCodecs: ['avc1', 'vp9', 'av01'],
+    // Prefer VP9 first for sharper 1080p/2K/4K SDR playback, falling back to H.264 and AV1.
+    preferredVideoCodecs: ['vp9', 'avc1', 'av01'],
     preferredDecodingAttributes: ['smooth', 'powerEfficient'],
     streaming: {
       bufferingGoal: 24,
@@ -144,6 +142,18 @@ async function refresh(): Promise<void> {
     const shakaPlayer = await ensurePlayer();
     configureQuality(shakaPlayer, quality);
     await shakaPlayer.load(`data:application/dash+xml;base64,${btoa(stream.manifest)}`, resumeAt, 'application/dash+xml');
+    if (quality !== 'auto') {
+      const variants = shakaPlayer.getVariantTracks().slice().sort((a, b) => {
+        const hDiff = (b.height ?? 0) - (a.height ?? 0);
+        if (hDiff !== 0) return hDiff;
+        const fpsDiff = (b.frameRate ?? 0) - (a.frameRate ?? 0);
+        if (fpsDiff !== 0) return fpsDiff;
+        return (b.bandwidth ?? 0) - (a.bandwidth ?? 0);
+      });
+      if (variants[0]) {
+        shakaPlayer.selectVariantTrack(variants[0], true);
+      }
+    }
     if (run !== generation) return;
     if (video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
       await new Promise<void>((resolve, reject) => {

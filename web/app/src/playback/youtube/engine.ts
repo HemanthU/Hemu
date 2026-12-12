@@ -375,11 +375,7 @@ export class YouTubeEngine {
       if (typeof MediaSource === 'undefined' || !f.mime_type) return true;
       return MediaSource.isTypeSupported(f.mime_type);
     });
-    const sdrPictures = supportedPictures.filter((f) => {
-      const mime = f.mime_type?.toLowerCase() ?? '';
-      const label = f.quality_label?.toLowerCase() ?? '';
-      return !mime.includes('vp09.02') && !label.includes('hdr');
-    });
+    const sdrPictures = supportedPictures.filter((f) => !isHdrFormat(f));
     const pictures = sdrPictures.length > 0 ? sdrPictures : supportedPictures.length > 0 ? supportedPictures : allPictures;
     const largest = [...pictures].sort((a, b) => b.width! * b.height! - a.width! * a.height!)[0];
     if (!largest) return null;
@@ -387,7 +383,7 @@ export class YouTubeEngine {
     if (!useYouTubeQueue.getState().active && aspect >= 0.85 && aspect <= 1.15) return null;
     const heights = [...new Set(pictures.map((f) => f.height!))].sort((a, b) => b - a);
     const wanted = height !== null && heights.includes(height) ? height : null;
-    const wantedHasNonAv1 =
+    const wantedHasVp9OrAvc =
       wanted !== null &&
       pictures.some((f) => f.height === wanted && !(f.mime_type?.toLowerCase().includes('av01') ?? false));
     const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
@@ -397,9 +393,8 @@ export class YouTubeEngine {
         if (!format.has_video || format.has_audio) return true;
         if (wanted !== null && format.height !== wanted) return true;
         const mime = format.mime_type?.toLowerCase() ?? '';
-        const label = format.quality_label?.toLowerCase() ?? '';
-        if (sdrPictures.length > 0 && (mime.includes('vp09.02') || label.includes('hdr'))) return true;
-        if (wantedHasNonAv1 && mime.includes('av01')) return true;
+        if (sdrPictures.length > 0 && isHdrFormat(format)) return true;
+        if (wantedHasVp9OrAvc && mime.includes('av01')) return true;
         if (typeof MediaSource !== 'undefined' && format.mime_type && !MediaSource.isTypeSupported(format.mime_type)) {
           return true;
         }
@@ -570,6 +565,18 @@ function hasDirectAudio(info: YT.VideoInfo): boolean {
 
 function hasDirectVideo(info: YT.VideoInfo): boolean {
   return !!info.streaming_data?.adaptive_formats.some((f) => f.has_video && !f.has_audio && (f.url || f.signature_cipher || f.cipher));
+}
+
+/** Detect 10-bit / BT.2020 / PQ / HLG HDR formats so SDR screens don't render washed-out colors. */
+function isHdrFormat(format: { mime_type?: string; quality_label?: string; color_info?: { transfer_characteristics?: string; matrix_coefficients?: string } }): boolean {
+  const mime = format.mime_type?.toLowerCase() ?? '';
+  const label = format.quality_label?.toLowerCase() ?? '';
+  if (mime.includes('vp09.02') || label.includes('hdr') || /av01\.\d+\.\d+[mh]\.10/i.test(mime)) {
+    return true;
+  }
+  const transfer = format.color_info?.transfer_characteristics?.toUpperCase() ?? '';
+  const matrix = format.color_info?.matrix_coefficients?.toUpperCase() ?? '';
+  return transfer.includes('SMPTE2084') || transfer.includes('ARIB_STD_B67') || matrix.includes('BT2020');
 }
 
 /** googlevideo saying no to this client, as opposed to pacing or a network blip. */
