@@ -60,16 +60,17 @@ export function AppShell() {
   const backgroundZoom = useUi((s) => s.backgroundZoom);
 
   let banner = null;
-  if (mobile) {
+  if (mobile && !bannerDismissed) {
     banner = (
       <Banner
         title="TuneIN is better in the app."
-        detail="Phone browsers can’t run the TuneIN extension. The Android app has everything."
+        detail="Anonymous search & playback work here. Get the Android app for signed-in YouTube Music & Spotify."
         action={
           <a className={bannerButtonClass} href={config.androidAppUrl} target="_blank" rel="noreferrer">
             Get the App
           </a>
         }
+        onDismiss={dismissBanner}
       />
     );
   } else if (extension.state === 'missing' && !bannerDismissed) {

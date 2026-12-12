@@ -1,6 +1,7 @@
 import { SabrStreamingAdapter } from 'googlevideo/sabr-streaming-adapter';
 import { buildSabrFormat } from 'googlevideo/utils';
 import shaka from 'shaka-player/dist/shaka-player.compiled';
+import { proxyUrl } from '@bitchord/shared/bridge';
 import { Constants, Utils, YT, type Innertube } from 'youtubei.js/web';
 import { timed, trackLog } from '../trackLog';
 import { getOfflineTrack } from '../offlineCache';
@@ -149,7 +150,7 @@ export class YouTubeEngine {
       if (getBridge()?.transport !== 'local') return;
       request.uris = request.uris.map((u) =>
         u.startsWith('https://') && (u.includes('youtube.com') || u.includes('googlevideo.com'))
-          ? `/_proxy?url=${encodeURIComponent(u)}`
+          ? proxyUrl(u)
           : u,
       );
     });

@@ -1,4 +1,6 @@
 import shaka from 'shaka-player/dist/shaka-player.compiled';
+import { proxyUrl } from '@bitchord/shared/bridge';
+import { getBridge } from '@/extension/bridge';
 import { getVideoElement, qualityLabel, setVideoQuality, useVideo, type VideoQuality } from '@/state/video';
 import { trackLog } from '../trackLog';
 import type { YouTubeEngine } from './engine';
@@ -57,6 +59,14 @@ async function ensurePlayer(): Promise<shaka.Player> {
     },
   });
   await created.attach(getVideoElement());
+  created.getNetworkingEngine()?.registerRequestFilter((_type, request) => {
+    if (getBridge()?.transport !== 'local') return;
+    request.uris = request.uris.map((u) =>
+      u.startsWith('https://') && (u.includes('youtube.com') || u.includes('googlevideo.com'))
+        ? proxyUrl(u)
+        : u,
+    );
+  });
   created.addEventListener('error', (event) => {
     const error = (event as unknown as { detail: shaka.util.Error }).detail;
     trackLog.d(`video: Shaka error ${error.code} (severity ${error.severity})`, loaded);

@@ -1,3 +1,4 @@
+import { proxyUrl } from '@bitchord/shared/bridge';
 import { getBridge } from '@/extension/bridge';
 import { getInnertube } from './youtube/innertube';
 import { resolvePlayer } from './youtube/resolver';
@@ -87,8 +88,7 @@ export async function cacheAndDownloadTrack(
   if (!chosen) throw new Error('No direct audio stream available to save offline');
 
   const rawUrl = await chosen.decipher(yt.session.player);
-  const fetchUrl =
-    getBridge()?.transport === 'local' ? `/_proxy?url=${encodeURIComponent(rawUrl)}` : rawUrl;
+  const fetchUrl = getBridge()?.transport === 'local' ? proxyUrl(rawUrl) : rawUrl;
 
   const res = await fetch(fetchUrl);
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
