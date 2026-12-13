@@ -7,22 +7,22 @@ export function ToastHost() {
 
   return (
     <div
-      className="pointer-events-none fixed right-0 bottom-[calc(var(--player-bottom-offset)+var(--player-pill-height)+14px)] left-(--web-navigation-width) z-[calc(var(--z-contextual-menus)+1)] flex flex-col items-center gap-2 px-4 max-sm:left-0 max-sm:bottom-24"
+      className="pointer-events-none fixed top-4 left-1/2 z-[calc(var(--z-contextual-menus)+2)] flex -translate-x-1/2 flex-col items-center gap-2 px-4"
       aria-live="polite"
     >
       {toasts.map((t) => (
         <div
           key={t.id}
-          className="flex items-center gap-2 rounded-xl bg-thick-material/95 px-4 py-2 type-subhead text-primary shadow-[0_8px_28px_rgba(0,0,0,0.45)] ring-1 ring-white/15 [backdrop-filter:saturate(2)_blur(24px)]"
+          className="flex items-center gap-2.5 rounded-2xl border border-white/20 bg-black/55 px-4 py-2.5 type-subhead text-white shadow-[0_12px_36px_rgba(0,0,0,0.45)] [backdrop-filter:saturate(1.9)_blur(24px)]"
         >
           {t.kind === 'success' ? (
-            <CheckCircle2 size={15} className="text-emerald-400" />
+            <CheckCircle2 size={15} className="flex-none text-emerald-400" />
           ) : t.kind === 'error' ? (
-            <AlertCircle size={15} className="text-red-400" />
+            <AlertCircle size={15} className="flex-none text-red-400" />
           ) : (
-            <Info size={15} className="text-key" />
+            <Info size={15} className="flex-none text-key" />
           )}
-          <span>{t.message}</span>
+          <span className="whitespace-nowrap">{t.message}</span>
         </div>
       ))}
     </div>

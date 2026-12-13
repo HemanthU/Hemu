@@ -18,6 +18,53 @@ const DB_NAME = 'hemu:offline-tracks';
 const STORE_NAME = 'tracks';
 const DB_VERSION = 1;
 
+const cachedVideoIds = new Set<string>();
+let indexLoaded = false;
+
+export function isTrackCached(videoId: string): boolean {
+  return cachedVideoIds.has(videoId);
+}
+
+export async function initOfflineCacheIndex(): Promise<void> {
+  if (indexLoaded) return;
+  try {
+    const db = await openDb();
+    const keys = await new Promise<IDBValidKey[]>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const req = tx.objectStore(STORE_NAME).getAllKeys();
+      req.onsuccess = () => resolve(req.result ?? []);
+      req.onerror = () => reject(req.error);
+    });
+    for (const k of keys) {
+      if (typeof k === 'string') cachedVideoIds.add(k);
+    }
+    indexLoaded = true;
+  } catch {
+    // Ignore IDB errors when storage is unavailable.
+  }
+}
+
+void initOfflineCacheIndex();
+
+async function fetchArtworkAsDataUrl(rawUrl: string | null | undefined): Promise<string | null> {
+  if (!rawUrl) return null;
+  if (rawUrl.startsWith('data:')) return rawUrl;
+  try {
+    const url = getBridge()?.transport === 'local' ? proxyUrl(rawUrl) : rawUrl;
+    const res = await fetch(url);
+    if (!res.ok) return rawUrl;
+    const blob = await res.blob();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : rawUrl);
+      reader.onerror = () => resolve(rawUrl);
+      reader.readAsDataURL(blob);
+    });
+  } catch {
+    return rawUrl;
+  }
+}
+
 function openDb(): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
@@ -64,6 +111,7 @@ export async function listOfflineTracks(): Promise<Omit<OfflineTrackRecord, 'blo
 }
 
 export async function removeOfflineTrack(videoId: string): Promise<void> {
+  cachedVideoIds.delete(videoId);
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
@@ -94,17 +142,19 @@ export async function cacheAndDownloadTrack(
   if (!res.ok) throw new Error(`Download failed (${res.status})`);
   const blob = await res.blob();
   const mimeType = chosen.mime_type?.split(';')[0] || blob.type || 'audio/mp4';
+  const cachedArtwork = await fetchArtworkAsDataUrl(meta.artworkUrl);
   const record: OfflineTrackRecord = {
     videoId,
     title: meta.title || resolved.info.basic_info.title || videoId,
     artist: meta.artist || resolved.info.basic_info.author || '',
-    artworkUrl: meta.artworkUrl ?? null,
+    artworkUrl: cachedArtwork,
     mimeType,
     sizeBytes: blob.size,
     savedAt: Date.now(),
     blob,
   };
 
+  cachedVideoIds.add(videoId);
   const db = await openDb();
   await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(STORE_NAME, 'readwrite');
