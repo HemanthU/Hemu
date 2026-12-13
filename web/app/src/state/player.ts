@@ -22,7 +22,9 @@ import {
 } from '@/playback/queue/timeline';
 import { trackLog } from '@/playback/trackLog';
 import { DEFAULT_DSP_SETTINGS, type DspSettings } from '@/playback/audio/dsp';
+import { getOfflineTrack, initOfflineCacheIndex, isTrackCached } from '@/playback/offlineCache';
 import { useContentFilter, isTrackAllowed } from '@/state/contentFilter';
+import { showToast } from '@/state/toast';
 import { useSmartLibrary } from '@/data/smartPlaylists';
 import type { LoadedTrack, StreamStats, YouTubeEngine } from '@/playback/youtube/engine';
 import { clearExclusions } from '@/playback/youtube/resolver';
@@ -853,7 +855,28 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
   cancelCrossfade();
   const token = ++loadToken;
 
-  if (!extensionReady()) {
+  await initOfflineCacheIndex();
+  const cached = await getOfflineTrack(entry.track.videoId);
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+
+  if (!cached && offline) {
+    showToast('No connection', 'error');
+    if (auto) {
+      const fallback = planNext(true);
+      if (fallback?.kind === 'repeat-one') {
+        const audio = getAudio();
+        if (audio) {
+          audio.currentTime = 0;
+          void audio.play().catch(() => {});
+          return;
+        }
+      }
+      usePlayer.setState({ status: 'paused' });
+    }
+    return;
+  }
+
+  if (!cached && !extensionReady()) {
     usePlayer.setState({
       index: at,
       nowPlaying: { ...hintOf(entry.track), title: entry.track.title || 'Can’t play this here yet' },
@@ -907,12 +930,19 @@ function planNext(auto: boolean): NextPlan | null {
   const { queue, index, repeat } = usePlayer.getState();
   if (auto && repeat === 'one') return { kind: 'repeat-one' };
   const filter = useContentFilter.getState();
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+
+  const isAllowedIdx = (idx: number) => {
+    const id = queue[idx]!.track.videoId;
+    if (filter.autoSkipDisliked && filter.dislikedIds.includes(id)) return false;
+    if (offline && !isTrackCached(id)) return false;
+    return true;
+  };
+
   if (index + 1 < queue.length) {
     let nextIdx = index + 1;
-    if (filter.autoSkipDisliked && filter.dislikedIds.length > 0) {
-      while (nextIdx < queue.length && filter.dislikedIds.includes(queue[nextIdx]!.track.videoId)) {
-        nextIdx++;
-      }
+    while (nextIdx < queue.length && !isAllowedIdx(nextIdx)) {
+      nextIdx++;
     }
     if (nextIdx < queue.length) return { kind: 'index', queue, index: nextIdx };
   }
@@ -920,15 +950,19 @@ function planNext(auto: boolean): NextPlan | null {
     // Round again: the hand-queued tracks have had their turn; the context repeats.
     const tiers = queue.map((e) => e.tier);
     const played = new Set(playedUserQueueIndices(tiers, index));
-    const kept = queue.filter((e, i) => !played.has(i) && (e.tier !== 'user' || i > index));
+    const kept = queue.filter((e, i) => !played.has(i) && (e.tier !== 'user' || i > index) && (!offline || isTrackCached(e.track.videoId)));
     return kept.length ? { kind: 'index', queue: kept, index: 0 } : null;
+  }
+  if (offline && auto && index >= 0 && index < queue.length && isTrackCached(queue[index]!.track.videoId)) {
+    return { kind: 'repeat-one' };
   }
   return null;
 }
 
 async function advance(auto: boolean): Promise<void> {
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
   let plan = planNext(auto);
-  if (!plan && usePlayer.getState().autoplay) {
+  if (!plan && !offline && usePlayer.getState().autoplay) {
     try {
       await refillAutoplay(true);
       plan = planNext(auto);
@@ -937,11 +971,15 @@ async function advance(auto: boolean): Promise<void> {
     }
   }
   if (!plan) {
+    if (offline) showToast('No connection', 'error');
     // The end: leave the last track loaded and paused, as a music app does.
     if (auto) usePlayer.setState({ status: 'paused' });
     return;
   }
   if (plan.kind === 'repeat-one') {
+    if (offline && usePlayer.getState().repeat !== 'one') {
+      showToast('No connection', 'info');
+    }
     const audio = getAudio();
     if (audio) {
       audio.currentTime = 0;
@@ -1348,6 +1386,11 @@ function bindElement(deck: Deck, n: number) {
   element.addEventListener('pause', () => {
     if (inFront() && 'mediaSession' in navigator) navigator.mediaSession.playbackState = 'paused';
   });
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('offline', () => showToast('No connection', 'error'));
+  window.addEventListener('online', () => showToast('Back online', 'success'));
 }
 
 // ---- Media Session (prompt §5.2 step 6) ---------------------------------------------

@@ -40,20 +40,20 @@ export function PlayerBar() {
   return (
     // The side panel overlays the page; the pill re-centres in what's left.
     <div
-      className="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-5 transition-[padding-inline-end,left] duration-(--duration-panel) ease-panel data-[panel-open=true]:pe-[calc(var(--side-panel-width)+20px)] max-sm:hidden"
+      className="pointer-events-none absolute right-0 bottom-(--player-bottom-offset) left-(--web-navigation-width) z-[calc(var(--z-web-chrome)-1)] flex justify-center px-5 transition-[padding-inline-end,left] duration-(--duration-panel) ease-panel data-[panel-open=true]:pe-[calc(var(--side-panel-width)+20px)] max-sm:left-0 max-sm:px-3"
       data-panel-open={sidePanel !== null}
     >
       <div
-        className="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(760px,100%)] grid-cols-[176px_minmax(240px,1fr)_auto] items-center rounded-pill px-4"
+        className="glass-pill group/pill pointer-events-auto relative grid h-(--player-pill-height) w-[min(760px,100%)] grid-cols-[176px_minmax(240px,1fr)_auto] items-center rounded-pill px-4 max-sm:grid-cols-[auto_minmax(0,1fr)_auto] max-sm:gap-2 max-sm:px-3"
         role="region"
         aria-label="Player"
       >
-        <div className="flex items-center justify-between pr-2">
-          <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
+        <div className="flex items-center justify-between pr-2 max-sm:pr-0">
+          <button className={`${toggle} max-sm:hidden`} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
             <ShuffleIcon size={28} />
           </button>
-          <div className="flex items-center gap-1.5">
-            <button className={transport} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
+          <div className="flex items-center gap-1.5 max-sm:gap-0.5">
+            <button className={`${transport} max-sm:hidden`} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
               <BackwardIcon size={26} />
             </button>
             <button className={transport} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
@@ -64,7 +64,7 @@ export function PlayerBar() {
             </button>
           </div>
           <button
-            className={toggle}
+            className={`${toggle} max-sm:hidden`}
             aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
             aria-pressed={repeat !== 'off'}
             onClick={cycleRepeat}
@@ -73,12 +73,12 @@ export function PlayerBar() {
           </button>
         </div>
 
-        <div className="h-full min-w-0 px-4">
+        <div className="h-full min-w-0 px-4 max-sm:px-1">
           <Lcd />
         </div>
 
         <div
-          className="group/actions relative flex items-center justify-end gap-[9px]"
+          className="group/actions relative flex items-center justify-end gap-[9px] max-sm:gap-1"
           data-volume-open={volumeOpen || undefined}
           onPointerLeave={() => setVolumeOpen(false)}
           onBlur={(e) => {
@@ -86,7 +86,7 @@ export function PlayerBar() {
           }}
         >
           {/* Always here: the panel itself says whether this track has lyrics, and from where. */}
-          <button className={fading} aria-label="Lyrics" aria-pressed={sidePanel === 'lyrics'} onClick={() => toggleSidePanel('lyrics')}>
+          <button className={`${fading} max-sm:hidden`} aria-label="Lyrics" aria-pressed={sidePanel === 'lyrics'} onClick={() => toggleSidePanel('lyrics')}>
             {sidePanel === 'lyrics' ? <LyricsActiveIcon size={18} /> : <LyricsIcon size={18} />}
           </button>
           <button
@@ -98,7 +98,7 @@ export function PlayerBar() {
             <UpNextIcon size={18} />
           </button>
           <PlayerMoreMenu className={fading} />
-          <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={action} />
+          <VolumeControl open={volumeOpen} onOpen={() => setVolumeOpen(true)} className={`${action} max-sm:hidden`} />
         </div>
       </div>
     </div>
