@@ -79,6 +79,18 @@ export interface ResolvedPlayer {
 // visitor it may serve the signed-in user, and the other way round.
 const unplayable = new Map<string, { reason: string; at: number; ageGated: boolean }>();
 const excluded = new Map<string, Map<PlayerClientName, number>>();
+const resolvedCache = new Map<string, { resolved: ResolvedPlayer; at: number }>();
+const RESOLVED_TTL_MS = 90_000;
+let lastWorkingClient: PlayerClientName | null = null;
+
+export function rememberWorkingClient(client: PlayerClientName): void {
+  lastWorkingClient = client;
+}
+
+export function invalidateResolved(videoId: string): void {
+  resolvedCache.delete(keyOf(videoId, false));
+  resolvedCache.delete(keyOf(videoId, true));
+}
 
 const keyOf = (videoId: string, signed: boolean) => (signed ? `${videoId}#signed` : videoId);
 
@@ -136,7 +148,12 @@ const SIGNED_ORDER: readonly PlayerClientName[] = ['YTMUSIC', 'WEB', 'VISIONOS']
 export function clientsFor(videoId: string, signed = false): PlayerClientName[] {
   const entries = excluded.get(keyOf(videoId, signed));
   const now = Date.now();
-  return (signed ? SIGNED_ORDER : clientOrder()).filter((client) => {
+  const base = signed ? SIGNED_ORDER : clientOrder();
+  const ordered =
+    !signed && lastWorkingClient && base.includes(lastWorkingClient)
+      ? [lastWorkingClient, ...base.filter((c) => c !== lastWorkingClient)]
+      : base;
+  return ordered.filter((client) => {
     const until = entries?.get(client);
     return until === undefined || until <= now;
   });
@@ -228,6 +245,12 @@ export async function resolvePlayer(
   const known = knownVerdict(videoId, signed);
   if (known) throw new UnplayableError(known.reason, known.ageGated);
 
+  const cacheKey = keyOf(videoId, signed);
+  const cached = resolvedCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < RESOLVED_TTL_MS && !skip.has(cached.resolved.client)) {
+    return cached.resolved;
+  }
+
   const { Utils, YT } = await import('youtubei.js/web');
   const candidates = clientsFor(videoId, signed).filter((c) => !skip.has(c)).slice(0, CLIENT_ATTEMPTS);
   let lastReason = 'No YouTube client would play this track';
@@ -245,7 +268,10 @@ export async function resolvePlayer(
       const playable = !!streaming?.server_abr_streaming_url || !!streaming?.adaptive_formats.some((f) => f.has_audio && !f.has_video);
       if (status === 'OK' && playable) {
         trackLog.d(`${client}${signed ? ' (signed in)' : ''} answered OK in ${ms}ms`, videoId);
-        return { videoId, client, info, yt, signed };
+        const result: ResolvedPlayer = { videoId, client, info, yt, signed };
+        if (resolvedCache.size > 32) resolvedCache.clear();
+        resolvedCache.set(cacheKey, { resolved: result, at: Date.now() });
+        return result;
       }
       const reason = info.playability_status?.reason ?? (status === 'OK' ? 'no audio stream in the response' : status ?? 'no status');
       lastReason = reason;

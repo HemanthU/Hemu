@@ -995,7 +995,23 @@ let precacheToken = 0;
 let precacheTimer: ReturnType<typeof setTimeout> | null = null;
 const precachingIds = new Set<string>();
 
+let preResolveTimer: ReturnType<typeof setTimeout> | null = null;
+
 function schedulePrecacheUpcoming() {
+  if (preResolveTimer) clearTimeout(preResolveTimer);
+  preResolveTimer = setTimeout(() => {
+    preResolveTimer = null;
+    const { queue, index } = usePlayer.getState();
+    const nextEntry = index >= 0 ? queue[index + 1] : null;
+    if (!nextEntry || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    void Promise.all([
+      import('@/playback/youtube/innertube'),
+      import('@/playback/youtube/resolver'),
+    ]).then(([{ getInnertube }, { resolvePlayer }]) =>
+      getInnertube().then((yt) => resolvePlayer(yt, nextEntry.track.videoId).catch(() => {})),
+    );
+  }, 1500);
+
   if (precacheTimer) clearTimeout(precacheTimer);
   precacheTimer = setTimeout(() => {
     precacheTimer = null;
@@ -1412,6 +1428,16 @@ function bindElement(deck: Deck, n: number) {
 if (typeof window !== 'undefined') {
   window.addEventListener('offline', () => showToast('No connection', 'error'));
   window.addEventListener('online', () => showToast('Back online', 'success'));
+  let warmed = false;
+  const tryWarm = () => {
+    if (warmed || !extensionReady()) return;
+    warmed = true;
+    void getDecks().then((all) => all[0]?.engine.warm().catch(() => {}));
+  };
+  tryWarm();
+  queryClient.getQueryCache().subscribe((event) => {
+    if (!warmed && event.query.queryKey[0] === extensionQueryKey[0]) tryWarm();
+  });
 }
 
 // ---- Media Session (prompt §5.2 step 6) ---------------------------------------------
