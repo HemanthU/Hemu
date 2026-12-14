@@ -28,6 +28,7 @@ const SHORTCUT_GROUPS: ShortcutGroup[] = [
       { keys: ['/'], label: 'Focus Search' },
       { keys: ['F'], label: 'Browser Fullscreen' },
       { keys: ['Shift', 'F'], label: 'Full-Screen Player' },
+      { keys: ['T'], label: 'Theater mode (Video)' },
       { keys: ['P'], label: 'Picture-in-Picture video' },
       { keys: ['?'], label: 'Show Keyboard Shortcuts' },
       { keys: ['Esc'], label: 'Close Player / Panel / Modal' },

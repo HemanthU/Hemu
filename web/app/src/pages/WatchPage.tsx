@@ -118,6 +118,22 @@ export default function WatchPage() {
   }, []);
 
   useEffect(() => {
+    if (isShort) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (e.key === 't' || e.key === 'T') {
+        if (useUi.getState().fullScreen) return;
+        e.preventDefault();
+        setTheater((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isShort]);
+
+  useEffect(() => {
     const tick = () => {
       const audio = getAudio();
       const head = getPlayhead();

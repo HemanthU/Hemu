@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router';
 import { getPlayhead, usePlayer } from '@/state/player';
 import { showToast } from '@/state/toast';
 import { useUi } from '@/state/ui';
-import { togglePictureInPicture } from '@/state/video';
+import { togglePictureInPicture, useVideo } from '@/state/video';
 
 /** Typing in a field shouldn't trigger the player. */
 function typing(target: EventTarget | null): boolean {
@@ -90,6 +90,15 @@ export function useKeyboardShortcuts() {
         event.preventDefault();
         void togglePictureInPicture();
         return;
+      }
+      if (!command && (event.key === 't' || event.key === 'T')) {
+        const ui = useUi.getState();
+        const vid = usePlayer.getState().nowPlaying?.videoId;
+        if (ui.fullScreen && vid && useVideo.getState().videoId === vid) {
+          event.preventDefault();
+          ui.setFullScreenPanel(ui.fullScreenPanel ? null : 'queue');
+          return;
+        }
       }
       if (!command && (event.key === 'm' || event.key === 'M')) {
         event.preventDefault();
