@@ -80,7 +80,9 @@ export function getVideoElement(): HTMLVideoElement {
       void import('@/state/player').then(({ usePlayer }) => {
         usePlayer.getState().toggleMute();
         if (element) element.muted = true;
-        syncingMute = false;
+        setTimeout(() => {
+          syncingMute = false;
+        }, 50);
       });
     });
     // For browser-driven tests, next to __bcAudio.
