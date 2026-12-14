@@ -295,6 +295,7 @@ export function FullScreenPlayer() {
         <div
           className="absolute inset-0 animate-fade-in bg-black"
           onClick={() => usePlayer.getState().togglePlay()}
+          onDoubleClick={toggleBrowserFullScreen}
         >
           <VideoSurface fit="contain" className="size-full" active={open && theater} />
         </div>
