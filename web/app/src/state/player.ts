@@ -1362,10 +1362,31 @@ function bindElement(deck: Deck, n: number) {
       set('paused');
     }
   });
-  element.addEventListener('waiting', () => set('buffering'));
+  element.addEventListener('waiting', () => {
+    const nearEnd =
+      Number.isFinite(element.duration) &&
+      element.duration > 5 &&
+      element.currentTime >= element.duration - 0.75;
+    if (inFront() && !holding && !userPaused && nearEnd) {
+      handleTrackEnd();
+      return;
+    }
+    set('buffering');
+  });
   element.addEventListener('ended', handleTrackEnd);
   element.addEventListener('timeupdate', () => {
     if (!inFront()) return;
+    if (
+      !holding &&
+      !userPaused &&
+      (element.ended ||
+        (Number.isFinite(element.duration) &&
+          element.duration > 5 &&
+          element.currentTime >= element.duration - 0.15))
+    ) {
+      handleTrackEnd();
+      return;
+    }
     maybeCrossfade();
     ensureAutoplay();
     const now = Date.now();
