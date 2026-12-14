@@ -20,16 +20,23 @@ function trackSeedOf(id: string | null | undefined): number {
  * Namida / SoundCloud vertical audio waveform spectrum bars scrubber,
  * matching ThinSlider.kt from the Hemu mobile app.
  */
+export interface VideoChapter {
+  sec: number;
+  label: string;
+}
+
 export function WaveformScrubber({
   className = '',
   compact = false,
   liveSync = true,
   active = true,
+  chapters,
 }: {
   className?: string;
   compact?: boolean;
   liveSync?: boolean;
   active?: boolean;
+  chapters?: VideoChapter[];
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -71,8 +78,18 @@ export function WaveformScrubber({
       const audio = getAudio();
       const dur = audio?.duration ?? 0;
       if (tip && Number.isFinite(dur) && dur > 0) {
-        tip.textContent = clock(frac * dur);
-        tip.style.left = `${Math.min(96, Math.max(4, frac * 100)).toFixed(2)}%`;
+        const sec = frac * dur;
+        let chapterLabel = '';
+        if (chapters && chapters.length > 0) {
+          for (let i = chapters.length - 1; i >= 0; i--) {
+            if (chapters[i]!.sec <= sec) {
+              chapterLabel = chapters[i]!.label;
+              break;
+            }
+          }
+        }
+        tip.textContent = chapterLabel ? `${clock(sec)} · ${chapterLabel}` : clock(sec);
+        tip.style.left = `${Math.min(92, Math.max(8, frac * 100)).toFixed(2)}%`;
         tip.style.opacity = '1';
       }
       drawRef.current?.();
@@ -243,6 +260,15 @@ export function WaveformScrubber({
         }
       }
 
+      if (chapters && chapters.length > 0 && duration > 0) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.72)';
+        for (const ch of chapters) {
+          if (ch.sec <= 0 || ch.sec >= duration) continue;
+          const cx = (ch.sec / duration) * width;
+          ctx.fillRect(cx - 1, 0, 2, height);
+        }
+      }
+
       ctx.restore();
 
       if ((liveSync && !paused) || dragging !== null || mix.active || beat) {
@@ -269,7 +295,7 @@ export function WaveformScrubber({
       audio?.removeEventListener('play', onRedraw);
       audio?.removeEventListener('pause', onRedraw);
     };
-  }, [active, status, deck, dragging, mixing, seed, compact, liveSync]);
+  }, [active, status, deck, dragging, mixing, seed, compact, liveSync, chapters]);
 
   return (
     <div className={`${compact ? '' : 'mt-3.5 '}select-none ${className}`}>
@@ -280,7 +306,7 @@ export function WaveformScrubber({
       >
         <span
           ref={hoverTipRef}
-          className="pointer-events-none absolute -top-6 z-20 -translate-x-1/2 rounded-md bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white opacity-0 shadow-md transition-opacity duration-100"
+          className="pointer-events-none absolute -top-6 z-20 max-w-[220px] -translate-x-1/2 truncate rounded-md bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white opacity-0 shadow-md transition-opacity duration-100"
           aria-hidden="true"
         />
         <canvas
