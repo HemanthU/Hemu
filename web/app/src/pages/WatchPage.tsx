@@ -1,36 +1,91 @@
 import {
   ArrowDown,
   ArrowUp,
+  Camera,
   ChevronDown,
   ChevronUp,
   ListPlus,
   Maximize2,
+  Moon,
   Pause,
   PictureInPicture2,
   Play,
   Plus,
   RectangleHorizontal,
+  Repeat,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
+  Sparkles,
   Trash2,
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useYouTubeWatchInfo } from '@/data/music/queries';
 import type { MusicItem } from '@/data/music/types';
-import { WaveformScrubber } from '@/shell/WaveformScrubber';
+import { WaveformScrubber, type VideoChapter } from '@/shell/WaveformScrubber';
 import { clock } from '@/shell/useScrubber';
 import { getAudio, getPlayhead, onTrackEnded, usePlayer } from '@/state/player';
+import { showToast } from '@/state/toast';
 import { useUi } from '@/state/ui';
-import { qualityLabel, setVideoQuality, togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
+import { getVideoElement, qualityLabel, setVideoQuality, togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
 import { useYouTubeQueue } from '@/state/youtubeQueue';
+
+const AMBIENT_KEY = 'hemu:ambient-light';
+const RESUME_KEY = 'hemu:yt-resume';
+
+function readResumeMap(): Record<string, { sec: number; at: number }> {
+  try {
+    const raw = localStorage.getItem(RESUME_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, { sec: number; at: number }>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveResumePosition(videoId: string, sec: number, duration: number) {
+  if (!videoId || !Number.isFinite(duration) || duration < 90) return;
+  try {
+    const map = readResumeMap();
+    if (sec < 10 || sec > duration - 15) {
+      delete map[videoId];
+    } else {
+      map[videoId] = { sec: Math.floor(sec), at: Date.now() };
+      const keys = Object.keys(map);
+      if (keys.length > 50) {
+        keys.sort((a, b) => (map[a]?.at ?? 0) - (map[b]?.at ?? 0));
+        for (const k of keys.slice(0, keys.length - 50)) delete map[k];
+      }
+    }
+    localStorage.setItem(RESUME_KEY, JSON.stringify(map));
+  } catch {}
+}
+
+function parseChapters(description: string): VideoChapter[] {
+  if (!description) return [];
+  const chapters: VideoChapter[] = [];
+  const seen = new Set<number>();
+  for (const line of description.split('\n')) {
+    const m = line.match(/\b((?:\d{1,2}:)?\d{1,2}:\d{2})\b/);
+    if (!m) continue;
+    const sec = parseTimestampSec(m[1]!);
+    if (seen.has(sec)) continue;
+    seen.add(sec);
+    const label = line
+      .replace(m[0], '')
+      .replace(/^[\s\-–—:|•]+|[\s\-–—:|•]+$/g, '')
+      .trim();
+    if (label) chapters.push({ sec, label });
+  }
+  chapters.sort((a, b) => a.sec - b.sec);
+  return chapters.length >= 2 ? chapters : [];
+}
 
 const SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 
@@ -85,10 +140,28 @@ export default function WatchPage() {
   const navigate = useNavigate();
   const [descOpen, setDescOpen] = useState(false);
   const [theater, setTheater] = useState(false);
+  const [lightsOff, setLightsOff] = useState(false);
+  const [ambientLight, setAmbientLight] = useState(() => {
+    try {
+      return localStorage.getItem(AMBIENT_KEY) !== 'false';
+    } catch {
+      return true;
+    }
+  });
+  const [loopVideo, setLoopVideo] = useState(false);
+  const [holding2x, setHolding2x] = useState(false);
+  const [seekRipple, setSeekRipple] = useState<'back' | 'fwd' | null>(null);
   const [idle, setIdle] = useState(false);
   const [menuOpen, setMenuOpen] = useState<'speed' | 'quality' | null>(null);
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const videoBoxRef = useRef<HTMLDivElement | null>(null);
+  const ambientCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const prevRateRef = useRef<number>(1);
+  const suppressClickRef = useRef(false);
+  const rippleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loopVideoRef = useRef(loopVideo);
+  loopVideoRef.current = loopVideo;
 
   const wakeVideo = useCallback(() => {
     setIdle(false);
@@ -106,6 +179,7 @@ export default function WatchPage() {
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const muted = usePlayer((s) => s.muted);
+  const volume = usePlayer((s) => s.volume);
   const playbackRate = usePlayer((s) => s.playbackRate);
   const videoCenterControls = useUi((s) => s.videoCenterControls);
   const videoBarLayout = useUi((s) => s.videoBarLayout);
@@ -169,10 +243,118 @@ export default function WatchPage() {
     };
   }, [playing, nowPlaying?.videoId, nowPlaying?.durationSec]);
 
-  const seekBy = (delta: number) => {
-    const cur = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
-    usePlayer.getState().seek(Math.max(0, cur + delta));
-  };
+  const triggerSeekRipple = useCallback((dir: 'back' | 'fwd') => {
+    setSeekRipple(dir);
+    if (rippleTimerRef.current) clearTimeout(rippleTimerRef.current);
+    rippleTimerRef.current = setTimeout(() => setSeekRipple(null), 650);
+  }, []);
+
+  const seekBy = useCallback(
+    (delta: number) => {
+      const cur = getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
+      usePlayer.getState().seek(Math.max(0, cur + delta));
+      triggerSeekRipple(delta < 0 ? 'back' : 'fwd');
+    },
+    [triggerSeekRipple],
+  );
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (useUi.getState().fullScreen) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        seekBy(-5);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        seekBy(5);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [seekBy]);
+
+  // Live Ambient Light: sample playing <video> frames into a tiny offscreen canvas at ~6fps
+  useEffect(() => {
+    if (!ambientLight || isShort || !videoAvailable || !playing) return;
+    const canvas = ambientCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const sample = () => {
+      const videoEl = getVideoElement();
+      if (videoEl.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && videoEl.videoWidth > 0) {
+        try {
+          ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+        } catch {
+          // Ignore transient draw errors
+        }
+      }
+    };
+    sample();
+    const timer = setInterval(sample, 160);
+    return () => clearInterval(timer);
+  }, [ambientLight, isShort, videoAvailable, playing]);
+
+  // Continue Watching: persist and restore playback position for long videos (> 90s)
+  const resumedForRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!id || nowPlaying?.videoId !== id) return;
+    const audio = getAudio();
+    if (!audio) return;
+    if (resumedForRef.current !== id) {
+      const saved = readResumeMap()[id];
+      const tryRestore = () => {
+        if (resumedForRef.current === id) return;
+        const dur = audio.duration;
+        if (saved && Number.isFinite(dur) && dur >= 90 && saved.sec > 10 && saved.sec < dur - 15) {
+          resumedForRef.current = id;
+          if (Math.abs(audio.currentTime - saved.sec) > 5) {
+            usePlayer.getState().seek(saved.sec);
+            showToast(`Resumed from ${clock(saved.sec)}`, 'info');
+          }
+        } else if (Number.isFinite(dur) && dur > 0) {
+          resumedForRef.current = id;
+        }
+      };
+      tryRestore();
+      audio.addEventListener('loadedmetadata', tryRestore, { once: true });
+    }
+    const timer = setInterval(() => {
+      saveResumePosition(id, audio.currentTime, audio.duration);
+    }, 5000);
+    return () => {
+      clearInterval(timer);
+      saveResumePosition(id, audio.currentTime, audio.duration);
+    };
+  }, [id, nowPlaying?.videoId]);
+
+  const captureScreenshot = useCallback(() => {
+    const videoEl = getVideoElement();
+    if (videoEl.readyState < HTMLMediaElement.HAVE_CURRENT_DATA || videoEl.videoWidth === 0) {
+      showToast('Video frame not ready yet', 'info');
+      return;
+    }
+    try {
+      const c = document.createElement('canvas');
+      c.width = videoEl.videoWidth;
+      c.height = videoEl.videoHeight;
+      const ctx = c.getContext('2d');
+      if (!ctx) return;
+      ctx.drawImage(videoEl, 0, 0, c.width, c.height);
+      const url = c.toDataURL('image/png');
+      const a = document.createElement('a');
+      const safeTitle = (nowPlaying?.title || 'video').replace(/[^a-z0-9_-]+/gi, '_').slice(0, 40);
+      a.href = url;
+      a.download = `${safeTitle}-${clock(videoEl.currentTime).replace(':', '-')}.png`;
+      a.click();
+      showToast('Screenshot saved', 'success');
+    } catch {
+      showToast('Could not capture frame', 'error');
+    }
+  }, [nowPlaying?.title]);
 
   const startedIdRef = useRef<string | null>(null);
 
@@ -208,6 +390,7 @@ export default function WatchPage() {
   const views = watchInfo.data?.viewCount || '';
   const description = watchInfo.data?.description || '';
   const related = watchInfo.data?.related ?? [];
+  const chapters = useMemo(() => parseChapters(description), [description]);
 
   const openYtItem = useCallback(
     (item: MusicItem, asShort = isShort) => {
@@ -250,9 +433,15 @@ export default function WatchPage() {
     navigate(`/watch/${prev.id}${isShort ? '?short=1' : ''}`);
   }, [isShort, navigate]);
 
-  // Auto-Play Next Video when track ends
+  // Loop Video or Auto-Play Next Video when track ends
   useEffect(() => {
     return onTrackEnded(() => {
+      if (loopVideoRef.current) {
+        usePlayer.getState().seek(0);
+        const audio = getAudio();
+        if (audio?.paused) void audio.play().catch(() => {});
+        return;
+      }
       const q = useYouTubeQueue.getState();
       if (!q.active || !q.autoPlayNext) return;
       handleNextYt();
@@ -280,16 +469,27 @@ export default function WatchPage() {
   const hideTheaterChrome = theater && playing && idle && !menuOpen;
 
   const videoPlayerBox = (
-    <div className="relative isolate">
-      {!isShort && id && (
-        <img
-          src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
-          alt=""
-          aria-hidden="true"
-          className={`pointer-events-none absolute inset-0 -z-1 size-full scale-105 rounded-3xl object-cover blur-3xl transition-opacity duration-500 ${
-            theater ? 'opacity-40' : 'opacity-25'
-          }`}
-        />
+    <div className={`relative isolate ${theater && lightsOff ? 'z-30' : ''}`}>
+      {ambientLight && !isShort && id && (
+        <>
+          <img
+            src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
+            alt=""
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 -z-2 size-full scale-105 rounded-3xl object-cover blur-3xl transition-opacity duration-500 ${
+              theater ? 'opacity-45' : 'opacity-25'
+            }`}
+          />
+          <canvas
+            ref={ambientCanvasRef}
+            width={32}
+            height={18}
+            aria-hidden="true"
+            className={`pointer-events-none absolute inset-0 -z-1 size-full scale-105 rounded-3xl object-cover blur-3xl transition-opacity duration-500 ${
+              videoAvailable ? (theater ? 'opacity-70' : 'opacity-50') : 'opacity-0'
+            }`}
+          />
+        </>
       )}
       <div
         ref={videoBoxRef}
@@ -302,8 +502,43 @@ export default function WatchPage() {
         }`}
         style={hideTheaterChrome ? { cursor: 'none' } : undefined}
         onPointerMove={wakeVideo}
-        onPointerDown={wakeVideo}
+        onPointerDown={(e) => {
+          wakeVideo();
+          if (e.button !== 0) return;
+          if (holdTimerRef.current) clearTimeout(holdTimerRef.current);
+          holdTimerRef.current = setTimeout(() => {
+            holdTimerRef.current = null;
+            prevRateRef.current = usePlayer.getState().playbackRate;
+            usePlayer.getState().setPlaybackRate(2.0);
+            setHolding2x(true);
+            suppressClickRef.current = true;
+          }, 280);
+        }}
+        onPointerUp={() => {
+          if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          if (holding2x) {
+            usePlayer.getState().setPlaybackRate(prevRateRef.current || 1);
+            setHolding2x(false);
+          }
+        }}
+        onPointerCancel={() => {
+          if (holdTimerRef.current) {
+            clearTimeout(holdTimerRef.current);
+            holdTimerRef.current = null;
+          }
+          if (holding2x) {
+            usePlayer.getState().setPlaybackRate(prevRateRef.current || 1);
+            setHolding2x(false);
+          }
+        }}
         onClick={() => {
+          if (suppressClickRef.current) {
+            suppressClickRef.current = false;
+            return;
+          }
           wakeVideo();
           setMenuOpen(null);
           usePlayer.getState().togglePlay();
@@ -324,6 +559,20 @@ export default function WatchPage() {
         />
       )}
       <VideoSurface fit="contain" className={`size-full ${videoAvailable ? 'opacity-100' : 'opacity-0'}`} />
+      {holding2x && (
+        <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
+          2x &gt;&gt;
+        </div>
+      )}
+      {seekRipple && (
+        <div
+          className={`pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full bg-black/70 px-3.5 py-2 text-xs font-bold text-white backdrop-blur-md ${
+            seekRipple === 'back' ? 'left-8' : 'right-8'
+          }`}
+        >
+          {seekRipple === 'back' ? '-5s' : '+5s'}
+        </div>
+      )}
       {videoCenterControls && (
         <div
           className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
@@ -380,6 +629,7 @@ export default function WatchPage() {
         <WaveformScrubber
           compact
           liveSync={false}
+          chapters={chapters}
           className={`w-full ${videoBarLayout === 'inline' ? 'hidden max-sm:block' : ''}`}
         />
         <div className="flex items-center justify-between gap-2 text-white">
@@ -430,15 +680,59 @@ export default function WatchPage() {
           </div>
 
           {videoBarLayout === 'inline' && (
-            <WaveformScrubber compact liveSync={false} className="mx-2 min-w-[80px] flex-1 max-sm:hidden" />
+            <WaveformScrubber compact liveSync={false} chapters={chapters} className="mx-2 min-w-[80px] flex-1 max-sm:hidden" />
           )}
 
-          <div className="relative flex flex-none items-center gap-1" onPointerDown={(e) => e.stopPropagation()}>
+          <div className="relative flex flex-none items-center gap-0.5" onPointerDown={(e) => e.stopPropagation()}>
+            {/* Volume + Inline Hover Slider */}
+            <div className="group/vol flex items-center rounded-lg hover:bg-white/10">
+              <button
+                type="button"
+                aria-label={muted ? 'Unmute (M)' : 'Mute (M)'}
+                title={muted ? 'Unmute (M)' : 'Mute (M)'}
+                onClick={() => usePlayer.getState().toggleMute()}
+                className="grid size-7 place-items-center rounded-lg text-white/85 hover:text-white"
+              >
+                {muted || volume === 0 ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              </button>
+              <input
+                type="range"
+                min={0}
+                max={1}
+                step={0.02}
+                value={muted ? 0 : volume}
+                aria-label="Volume"
+                onChange={(e) => usePlayer.getState().setVolume(Number(e.target.value))}
+                className="w-0 opacity-0 accent-white transition-all duration-150 group-hover/vol:mr-1.5 group-hover/vol:w-16 group-hover/vol:opacity-100 focus:mr-1.5 focus:w-16 focus:opacity-100 cursor-pointer"
+              />
+            </div>
+
+            {/* Loop */}
+            <button
+              type="button"
+              aria-label="Loop video"
+              aria-pressed={loopVideo}
+              title={loopVideo ? 'Loop: On' : 'Loop: Off'}
+              onClick={() => {
+                setLoopVideo((v) => {
+                  const next = !v;
+                  showToast(next ? 'Video loop on' : 'Video loop off', 'info');
+                  return next;
+                });
+              }}
+              className={`grid size-7 place-items-center rounded-lg transition ${
+                loopVideo ? 'bg-key/25 text-key' : 'text-white/85 hover:bg-white/15 hover:text-white'
+              }`}
+            >
+              <Repeat size={14} />
+            </button>
+
             {/* Speed Picker */}
             <div className="relative">
               <button
                 type="button"
                 aria-label="Playback speed"
+                title="Playback speed"
                 onClick={() => setMenuOpen((m) => (m === 'speed' ? null : 'speed'))}
                 className="h-7 rounded-lg px-1.5 text-[11px] font-semibold text-white/90 hover:bg-white/15"
               >
@@ -510,17 +804,61 @@ export default function WatchPage() {
               </div>
             )}
 
+            {/* Ambient Light Toggle */}
+            {!isShort && (
+              <button
+                type="button"
+                aria-label="Ambient light"
+                aria-pressed={ambientLight}
+                title={ambientLight ? 'Ambient light: On' : 'Ambient light: Off'}
+                onClick={() => {
+                  setAmbientLight((v) => {
+                    const next = !v;
+                    try {
+                      localStorage.setItem(AMBIENT_KEY, String(next));
+                    } catch {}
+                    return next;
+                  });
+                }}
+                className={`grid size-7 place-items-center rounded-lg transition ${
+                  ambientLight ? 'bg-white/15 text-amber-300' : 'text-white/75 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                <Sparkles size={14} />
+              </button>
+            )}
+
+            {/* Lights Off (Theater Cinema Dimming) */}
+            {theater && !isShort && (
+              <button
+                type="button"
+                aria-label="Cinema dimming"
+                aria-pressed={lightsOff}
+                title={lightsOff ? 'Lights on' : 'Lights off'}
+                onClick={() => setLightsOff((v) => !v)}
+                className={`grid size-7 place-items-center rounded-lg transition ${
+                  lightsOff ? 'bg-key/25 text-key' : 'text-white/85 hover:bg-white/15 hover:text-white'
+                }`}
+              >
+                <Moon size={14} />
+              </button>
+            )}
+
+            {/* Frame Screenshot */}
             <button
               type="button"
-              aria-label={muted ? 'Unmute' : 'Mute'}
-              onClick={() => usePlayer.getState().toggleMute()}
-              className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+              aria-label="Capture frame"
+              title="Save frame screenshot"
+              onClick={captureScreenshot}
+              className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white max-sm:hidden"
             >
-              {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+              <Camera size={14} />
             </button>
+
             <button
               type="button"
-              aria-label="Picture-in-Picture"
+              aria-label="Picture-in-Picture (P)"
+              title="Picture-in-Picture (P)"
               onClick={() => void togglePictureInPicture()}
               className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
             >
@@ -529,16 +867,21 @@ export default function WatchPage() {
             {!isShort && (
               <button
                 type="button"
-                aria-label={theater ? 'Exit Theater mode' : 'Theater mode'}
+                aria-label={theater ? 'Exit Theater mode (T)' : 'Theater mode (T)'}
+                aria-pressed={theater}
+                title={theater ? 'Exit Theater mode (T)' : 'Theater mode (T)'}
                 onClick={() => setTheater((v) => !v)}
-                className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+                className={`grid size-7 place-items-center rounded-lg transition ${
+                  theater ? 'bg-white/15 text-white' : 'text-white/85 hover:bg-white/15 hover:text-white'
+                }`}
               >
                 <RectangleHorizontal size={15} />
               </button>
             )}
             <button
               type="button"
-              aria-label="Full screen"
+              aria-label="Full screen (F)"
+              title="Full screen (F)"
               onClick={() => useUi.getState().setFullScreen(true)}
               className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
             >
@@ -553,6 +896,13 @@ export default function WatchPage() {
 
   return (
     <div className="mx-(--body-gutter) flex flex-col gap-5 pb-28 pt-3">
+      {theater && lightsOff && (
+        <div
+          className="fixed inset-0 z-20 bg-black/82 backdrop-blur-[2px] transition-opacity duration-300"
+          onClick={() => setLightsOff(false)}
+          aria-hidden="true"
+        />
+      )}
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
