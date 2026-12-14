@@ -119,7 +119,11 @@ function place() {
     return;
   }
   video.className = top.fit === 'contain' ? 'block size-full object-contain' : 'block size-full object-cover';
-  if (video.parentElement !== top.host) top.host.append(video);
+  if (video.parentElement !== top.host) {
+    const wasPlaying = !video.paused;
+    top.host.append(video);
+    if (wasPlaying && video.paused) void video.play().catch(() => {});
+  }
 }
 
 /** Puts the picture in [host] until the returned release is called. */
