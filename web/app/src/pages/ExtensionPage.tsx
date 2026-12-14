@@ -114,8 +114,13 @@ export default function ExtensionPage() {
   const [chosen, setChosen] = useState<Browser | null>(null);
   const [updating, setUpdating] = useState(false);
   const downloads = [...DOWNLOADS].sort((a, b) => Number(b.browser === currentBrowser) - Number(a.browser === currentBrowser));
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const hasRealExtension =
+    status.state === 'present' && (status.extension.bridge.transport !== 'local' || isLocalHost);
   const installedBrowser: Browser | null =
-    status.state === 'present' ? (status.extension.info.browser === 'firefox' ? 'firefox' : 'chrome') : null;
+    hasRealExtension ? (status.extension.info.browser === 'firefox' ? 'firefox' : 'chrome') : null;
   const forUpdate = DOWNLOADS.find((d) => d.browser === (installedBrowser ?? currentBrowser))!;
   const steps = DOWNLOADS.find((d) => d.browser === chosen)?.steps;
 
@@ -128,8 +133,8 @@ export default function ExtensionPage() {
             <span>Status</span>
             <span className={settingsUi.value}>
               {status.state === 'checking' && 'Checking…'}
-              {status.state === 'missing' && 'Not installed'}
-              {status.state === 'present' && (
+              {(status.state === 'missing' || (status.state === 'present' && !hasRealExtension)) && 'Not installed (Web proxy active)'}
+              {hasRealExtension && (
                 <>
                   <span className={settingsUi.dot} aria-hidden="true" />
                   Installed · v{status.extension.info.version}
@@ -146,7 +151,7 @@ export default function ExtensionPage() {
               </span>
             </div>
           )}
-          {status.state === 'present' && (
+          {hasRealExtension && status.state === 'present' && (
             <div className={settingsUi.row}>
               <span>Connection</span>
               <span className={settingsUi.value}>

@@ -59,6 +59,13 @@ export function AppShell() {
   const backgroundPositionY = useUi((s) => s.backgroundPositionY);
   const backgroundZoom = useUi((s) => s.backgroundZoom);
 
+  const isLocalHost =
+    typeof window !== 'undefined' &&
+    (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
+  const needsExtension =
+    extension.state === 'missing' ||
+    (extension.state === 'present' && extension.extension.bridge.transport === 'local' && !isLocalHost);
+
   let banner = null;
   if (mobile) {
     if (config.androidAppUrl && !bannerDismissed) {
@@ -75,7 +82,7 @@ export function AppShell() {
         />
       );
     }
-  } else if (extension.state === 'missing' && !bannerDismissed) {
+  } else if (needsExtension && !bannerDismissed) {
     banner = (
       <Banner
         title="Play YouTube Music with the Hemu extension."
@@ -159,6 +166,17 @@ export function AppShell() {
           {/* Clears the floating pill: its height, its offset, and some air. */}
           <div className="min-h-full pb-[calc(var(--player-pill-height)+var(--player-bottom-offset)+40px)]">
             <Outlet />
+            <footer className="mt-8 border-t border-white/10 px-6 py-4 text-center type-caption text-tertiary">
+              <span>Powered by </span>
+              <a
+                href="https://hemu1.vercel.app"
+                target="_blank"
+                rel="noreferrer"
+                className="font-medium text-secondary underline decoration-white/25 underline-offset-4 hover:text-primary"
+              >
+                Hemu
+              </a>
+            </footer>
           </div>
         </main>
         <PlayerBar />
