@@ -178,6 +178,11 @@ export class YouTubeEngine {
     try {
       const offline = await getOfflineTrack(videoId);
       if (offline) {
+        await this.player?.unload().catch(() => {});
+        this.adapter?.dispose();
+        this.adapter = null;
+        this.current = null;
+        this.direct = null;
         const blobUrl = URL.createObjectURL(offline.blob);
         this.audio.src = blobUrl;
         if (startSec > 0) this.audio.currentTime = startSec;
