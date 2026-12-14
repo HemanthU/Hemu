@@ -97,31 +97,32 @@ function Transport({ isVideo = false }: { isVideo?: boolean }) {
   return (
     <div className="mx-auto mt-[clamp(8px,1.6vh,16px)] mb-0 flex h-13 w-[min(100%,315px)] items-center justify-between">
       {isVideo ? (
-        <button className={toggle} disabled={!hasTrack} aria-label="Back 10 seconds" onClick={() => seekBy(-10)}>
+        <button className={toggle} disabled={!hasTrack} aria-label="Back 10 seconds" title="Back 10 seconds (J)" onClick={() => seekBy(-10)}>
           <RotateCcw size={18} />
         </button>
       ) : (
-        <button className={toggle} aria-label="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
+        <button className={toggle} aria-label="Shuffle" title="Shuffle" aria-pressed={shuffle} onClick={toggleShuffle}>
           <ShuffleIcon size={30} />
         </button>
       )}
-      <button className={skip} disabled={!hasTrack} aria-label="Previous" onClick={previous}>
+      <button className={skip} disabled={!hasTrack} aria-label="Previous" title="Previous" onClick={previous}>
         <BackwardIcon size={40} />
       </button>
-      <button className={`${transportButton} size-14 text-primary`} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} onClick={togglePlay}>
+      <button className={`${transportButton} size-14 text-primary`} disabled={!hasTrack} aria-label={playing ? 'Pause' : 'Play'} title={playing ? 'Pause (Space)' : 'Play (Space)'} onClick={togglePlay}>
         {playing ? <PauseIcon size={48} /> : <PlayIcon size={48} />}
       </button>
-      <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" onClick={next}>
+      <button className={skip} disabled={!hasTrack || !hasNext} aria-label="Next" title="Next" onClick={next}>
         <ForwardIcon size={40} />
       </button>
       {isVideo ? (
-        <button className={toggle} disabled={!hasTrack} aria-label="Forward 10 seconds" onClick={() => seekBy(10)}>
+        <button className={toggle} disabled={!hasTrack} aria-label="Forward 10 seconds" title="Forward 10 seconds (L)" onClick={() => seekBy(10)}>
           <RotateCw size={18} />
         </button>
       ) : (
         <button
           className={toggle}
           aria-label={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
+          title={repeat === 'one' ? 'Repeat one' : repeat === 'all' ? 'Repeat all' : 'Repeat'}
           aria-pressed={repeat !== 'off'}
           onClick={cycleRepeat}
         >
@@ -301,7 +302,7 @@ export function FullScreenPlayer() {
         </div>
       )}
 
-      <button ref={close} className={`${corner} top-4 left-5`} aria-label="Close" onClick={() => setFullScreen(false)}>
+      <button ref={close} className={`${corner} top-4 left-5`} aria-label="Close" title="Close (Esc)" onClick={() => setFullScreen(false)}>
         <X size={20} />
       </button>
       {videoNotice && (
@@ -327,6 +328,7 @@ export function FullScreenPlayer() {
         <button
           className={`${corner} top-4 right-5`}
           aria-label={browserFullScreen ? 'Exit full screen' : 'Enter full screen'}
+          title={browserFullScreen ? 'Exit full screen (F)' : 'Enter full screen (F)'}
           onClick={toggleBrowserFullScreen}
         >
           {browserFullScreen ? <Minimize size={18} /> : <Maximize size={18} />}
@@ -474,6 +476,7 @@ export function FullScreenPlayer() {
       <button
         className={`${corner} bottom-5 left-5 aria-pressed:text-primary`}
         aria-label="Lyrics"
+        title="Lyrics"
         aria-pressed={showLyrics}
         onClick={() => togglePanel('lyrics')}
       >
@@ -491,6 +494,7 @@ export function FullScreenPlayer() {
         <button
           className={`${chromeButton} ${fadeForVolume} aria-pressed:text-primary`}
           aria-label="Up Next"
+          title="Up Next"
           aria-pressed={showQueue}
           onClick={() => togglePanel('queue')}
         >
