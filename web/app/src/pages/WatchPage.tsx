@@ -504,37 +504,6 @@ export default function WatchPage() {
           <ChevronDown size={15} />
           Minimize
         </button>
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void togglePictureInPicture()}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
-          >
-            <PictureInPicture2 size={14} />
-            PiP
-          </button>
-          {!isShort && (
-            <button
-              type="button"
-              onClick={() => setTheater((v) => !v)}
-              aria-pressed={theater}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                theater ? 'border-key bg-key/20 text-white' : 'border-white/15 bg-white/5 text-primary hover:bg-white/10'
-              }`}
-            >
-              <RectangleHorizontal size={14} />
-              Theater
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => useUi.getState().setFullScreen(true)}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-key px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
-          >
-            <Maximize2 size={14} />
-            Full Screen
-          </button>
-        </div>
       </div>
 
       {isShort ? (
