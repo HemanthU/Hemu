@@ -205,6 +205,8 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
   const canvas = useRef<HTMLCanvasElement>(null);
   const still = useReducedMotion();
   const animate = playing && !still;
+  const animateRef = useRef(animate);
+  animateRef.current = animate;
   // A lost WebGL context remounts the canvas, which starts over with a fresh one.
   const [generation, setGeneration] = useState(0);
   const [fallback, setFallback] = useState(false);
@@ -248,7 +250,8 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
     let last = performance.now();
     const tick = (now: number) => {
       frame = 0;
-      if (animate) s.seconds += Math.min(now - last, 100) / 1000;
+      const shouldAnimate = animateRef.current;
+      if (shouldAnimate) s.seconds += Math.min(now - last, 100) / 1000;
       last = now;
       const fade = Math.min(1, (now - s.fadeStart) / FADE_MS);
       // Ease out, so the old colours let go quickly and the new ones settle.
@@ -257,7 +260,7 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
       // (170 a second on a fast screen) only to skip most cost a page update each time.
       // The wait runs from this frame's time and is a little short, so a 60 Hz screen's next
       // refresh is the 30 fps one; the frame request keeps a hidden tab from drawing.
-      if (animate || fade < 1) {
+      if (shouldAnimate || fade < 1) {
         timer = window.setTimeout(
           () => {
             timer = 0;
@@ -290,7 +293,11 @@ export function MeshBackdrop({ artworkUrl, playing }: { artworkUrl: string | nul
       renderer.dispose();
       s.wake = () => {};
     };
-  }, [animate, generation, fallback]);
+  }, [generation, fallback]);
+
+  useEffect(() => {
+    if (animate) state.current.wake();
+  }, [animate]);
 
   return (
     <div className={backdrop} aria-hidden="true" data-fallback={fallback || undefined}>

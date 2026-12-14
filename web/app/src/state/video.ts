@@ -122,7 +122,13 @@ function place() {
   if (video.parentElement !== top.host) {
     const wasPlaying = !video.paused;
     top.host.append(video);
-    if (wasPlaying && video.paused) void video.play().catch(() => {});
+    if (wasPlaying) {
+      if (video.paused) void video.play().catch(() => {});
+      // Some browsers pause moved <video> elements asynchronously on the next microtask.
+      queueMicrotask(() => {
+        if (video.paused && video.isConnected) void video.play().catch(() => {});
+      });
+    }
   }
 }
 

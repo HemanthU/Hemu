@@ -2,7 +2,7 @@ import type { DetectedExtension } from '@bitchord/shared/bridge';
 import { create } from 'zustand';
 import type { Track } from '@/data/music/types';
 import { extensionQueryKey } from '@/extension/useExtension';
-import { artworkAtPixels } from '@/lib/artwork';
+import { artworkAtPixels, preloadTrackArtwork } from '@/lib/artwork';
 import { queryClient } from '@/lib/queryClient';
 import { extendStation } from '@/playback/queue/builder';
 import {
@@ -887,6 +887,7 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
   }
 
   usePlayer.setState({ index: at, nowPlaying: hintOf(entry.track), status: 'loading', error: null });
+  preloadTrackArtwork(entry.track.thumbnail);
   updateMediaSession(usePlayer.getState().nowPlaying);
   if (!auto) clearExclusions(entry.track.videoId);
   try {
@@ -1004,6 +1005,7 @@ function schedulePrecacheUpcoming() {
     const { queue, index } = usePlayer.getState();
     const nextEntry = index >= 0 ? queue[index + 1] : null;
     if (!nextEntry || (typeof navigator !== 'undefined' && !navigator.onLine)) return;
+    preloadTrackArtwork(nextEntry.track.thumbnail);
     void Promise.all([
       import('@/playback/youtube/innertube'),
       import('@/playback/youtube/resolver'),
@@ -1279,6 +1281,7 @@ function applyTrack(track: LoadedTrack, from?: Track) {
     stream: { ...track.stream, client: track.client },
   };
   usePlayer.setState({ nowPlaying, error: null });
+  preloadTrackArtwork(nowPlaying.artworkUrl);
   if (from) useSmartLibrary.getState().recordPlay(from);
   updateMediaSession(nowPlaying);
   followVideo();
@@ -1425,7 +1428,7 @@ function bindElement(deck: Deck, n: number) {
   });
 }
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('offline', () => showToast('No connection', 'error'));
   window.addEventListener('online', () => showToast('Back online', 'success'));
   let warmed = false;
@@ -1534,7 +1537,7 @@ export const partyPlayer = {
   },
 };
 
-if (typeof window !== 'undefined') {
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   let prevQueue = usePlayer.getState().queue;
   let prevIndex = usePlayer.getState().index;
   let prevNowPlaying = usePlayer.getState().nowPlaying;

@@ -24,10 +24,12 @@ export function WaveformScrubber({
   className = '',
   compact = false,
   liveSync = true,
+  active = true,
 }: {
   className?: string;
   compact?: boolean;
   liveSync?: boolean;
+  active?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -88,17 +90,24 @@ export function WaveformScrubber({
   };
 
   useEffect(() => {
+    if (!active) return;
     const canvas = canvasRef.current;
     const container = containerRef.current;
     if (!canvas || !container) return;
 
     let frame = 0;
     const dpr = window.devicePixelRatio || 1;
+    let cachedWidth = 0;
+    let cachedHeight = 42;
+    let lastElapsed = '';
+    let lastRemaining = '';
 
     const resize = () => {
       const rect = container.getBoundingClientRect();
-      const w = Math.floor(rect.width);
-      const h = Math.floor(rect.height || 42);
+      cachedWidth = rect.width;
+      cachedHeight = rect.height || 42;
+      const w = Math.floor(cachedWidth);
+      const h = Math.floor(cachedHeight);
       if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
         canvas.width = w * dpr;
         canvas.height = h * dpr;
@@ -116,9 +125,9 @@ export function WaveformScrubber({
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
-      const rect = container.getBoundingClientRect();
-      const width = rect.width;
-      const height = rect.height || 42;
+      const width = cachedWidth;
+      const height = cachedHeight;
+      if (width <= 0) return;
 
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -137,9 +146,17 @@ export function WaveformScrubber({
       const mix = stepPulse(pulseRef.current, performance.now(), beat, paused);
       const currentProgress = baseProgress + (1 - baseProgress) * mix.cover;
 
-      // Update text timestamps
-      if (elapsedRef.current) elapsedRef.current.textContent = clock(time);
-      if (remainingRef.current) remainingRef.current.textContent = `-${clock(Math.max(0, (duration || 0) - time))}`;
+      // Update text timestamps only when the displayed second changes
+      const nextElapsed = clock(time);
+      if (elapsedRef.current && nextElapsed !== lastElapsed) {
+        lastElapsed = nextElapsed;
+        elapsedRef.current.textContent = nextElapsed;
+      }
+      const nextRemaining = `-${clock(Math.max(0, (duration || 0) - time))}`;
+      if (remainingRef.current && nextRemaining !== lastRemaining) {
+        lastRemaining = nextRemaining;
+        remainingRef.current.textContent = nextRemaining;
+      }
       if (mixLabelRef.current) {
         mixLabelRef.current.style.opacity = mix.active ? String(mix.cover * (0.35 + 0.65 * mix.alpha)) : '0';
       }
@@ -242,7 +259,7 @@ export function WaveformScrubber({
       audio?.removeEventListener('play', onRedraw);
       audio?.removeEventListener('pause', onRedraw);
     };
-  }, [status, deck, dragging, mixing, seed, compact, liveSync]);
+  }, [active, status, deck, dragging, mixing, seed, compact, liveSync]);
 
   return (
     <div className={`${compact ? '' : 'mt-3.5 '}select-none ${className}`}>

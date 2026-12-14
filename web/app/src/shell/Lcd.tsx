@@ -7,7 +7,7 @@ import { VideoSurface } from '@/components/music/VideoSurface';
 import { albumHref, artistHref } from '@/components/music/links';
 import { PrefetchLink } from '@/components/PrefetchLink';
 import { artistCredits, creditSegments } from '@/lib/artistCredits';
-import { sizedArtwork } from '@/lib/artwork';
+import { isArtworkCached, markArtworkCached, sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/data/music/types';
 import { getAudio, getPlayhead, usePlayer, type NowPlaying } from '@/state/player';
 import { useUi } from '@/state/ui';
@@ -141,6 +141,7 @@ function LcdTime() {
     if (!el) return;
 
     let frame = 0;
+    let lastText = '';
     const update = () => {
       const audio = getAudio();
       const head = getPlayhead();
@@ -148,7 +149,11 @@ function LcdTime() {
       const duration = (audio && Number.isFinite(audio.duration) && audio.duration > 0)
         ? audio.duration
         : durationSec;
-      el.textContent = `${clock(current)} / ${clock(duration)}`;
+      const nextText = `${clock(current)} / ${clock(duration)}`;
+      if (nextText !== lastText) {
+        lastText = nextText;
+        el.textContent = nextText;
+      }
       if (status === 'playing' || status === 'buffering') {
         frame = requestAnimationFrame(update);
       }
@@ -218,17 +223,25 @@ export function Lcd() {
         aria-label="Open full screen player"
         onClick={() => openFullScreen(true)}
       >
-        {nowPlaying.artworkUrl && (
-          <img
-            key={nowPlaying.artworkUrl}
-            src={sizedArtwork(nowPlaying.artworkUrl, 34)}
-            alt=""
-            referrerPolicy="no-referrer"
-            decoding="async"
-            className="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
-            onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-          />
-        )}
+        {nowPlaying.artworkUrl && (() => {
+          const miniArtUrl = sizedArtwork(nowPlaying.artworkUrl, 34);
+          const cached = isArtworkCached(miniArtUrl);
+          return (
+            <img
+              key={nowPlaying.artworkUrl}
+              src={miniArtUrl}
+              alt=""
+              referrerPolicy="no-referrer"
+              decoding="async"
+              data-loaded={cached ? '' : undefined}
+              className="size-full object-cover opacity-0 transition-opacity duration-200 ease-in data-loaded:opacity-100"
+              onLoad={(e) => {
+                markArtworkCached(miniArtUrl, e.currentTarget);
+                e.currentTarget.setAttribute('data-loaded', '');
+              }}
+            />
+          );
+        })()}
         <VideoSurface
           className={`absolute inset-0 transition-opacity duration-300 ${video ? 'opacity-100' : 'opacity-0'}`}
         />

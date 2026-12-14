@@ -10,6 +10,7 @@ import { PrefetchLink } from '@/components/PrefetchLink';
 import { config } from '@/config';
 import { useExtension } from '@/extension/useExtension';
 import { isMobileBrowser } from '@/lib/platform';
+import { usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { useGlobalHotkeys } from './useGlobalHotkeys';
 import { useKeyboardShortcuts } from './useKeyboardShortcuts';
@@ -49,7 +50,15 @@ export function AppShell() {
   const bannerDismissed = useUi((s) => s.installBannerDismissed);
   const dismissBanner = useUi((s) => s.dismissInstallBanner);
   const fullScreen = useUi((s) => s.fullScreen);
+  const hasNowPlaying = usePlayer((s) => s.nowPlaying !== null);
   const sidebarCollapsed = useUi((s) => s.sidebarCollapsed);
+
+  // Preload FullScreenPlayer chunk as soon as a track loads so opening it is instant.
+  useEffect(() => {
+    if (hasNowPlaying || fullScreen) {
+      void import('./FullScreenPlayer');
+    }
+  }, [hasNowPlaying, fullScreen]);
   const customBackground = useUi((s) => s.customBackground);
   const backgroundOpacity = useUi((s) => s.backgroundOpacity);
   const backgroundFade = useUi((s) => s.backgroundFade);
@@ -186,7 +195,7 @@ export function AppShell() {
       <ToastHost />
       <CommandPalette />
       <ShortcutsModal />
-      {fullScreen && (
+      {(fullScreen || hasNowPlaying) && (
         <Suspense fallback={null}>
           <FullScreenPlayer />
         </Suspense>
