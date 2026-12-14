@@ -15,6 +15,7 @@ import {
   Repeat,
   RotateCcw,
   RotateCw,
+  Scan,
   SkipBack,
   SkipForward,
   Sparkles,
@@ -149,6 +150,8 @@ export default function WatchPage() {
     }
   });
   const [loopVideo, setLoopVideo] = useState(false);
+  const [videoFill, setVideoFill] = useState(false);
+  const [showRemaining, setShowRemaining] = useState(false);
   const [holding2x, setHolding2x] = useState(false);
   const [seekRipple, setSeekRipple] = useState<'back' | 'fwd' | null>(null);
   const [idle, setIdle] = useState(false);
@@ -188,7 +191,7 @@ export default function WatchPage() {
   const activeHeight = useVideo((s) => s.activeHeight);
   const videoAvailable = useHasVideo(id ?? nowPlaying?.videoId);
   const watchInfo = useYouTubeWatchInfo(id);
-  const timeRef = useRef<HTMLSpanElement>(null);
+  const timeRef = useRef<HTMLButtonElement>(null);
 
   const ytItems = useYouTubeQueue((s) => s.items);
   const ytIndex = useYouTubeQueue((s) => s.index);
@@ -230,7 +233,8 @@ export default function WatchPage() {
       const cur = head?.sec ?? audio?.currentTime ?? 0;
       const dur = audio && Number.isFinite(audio.duration) ? audio.duration : (nowPlaying?.durationSec ?? 0);
       if (timeRef.current) {
-        timeRef.current.textContent = `${clock(cur)} / ${clock(dur)}`;
+        const left = showRemaining ? `-${clock(Math.max(0, dur - cur))}` : clock(cur);
+        timeRef.current.textContent = `${left} / ${clock(dur)}`;
       }
     };
     tick();
@@ -241,7 +245,7 @@ export default function WatchPage() {
       audio?.removeEventListener('timeupdate', tick);
       audio?.removeEventListener('seeked', tick);
     };
-  }, [playing, nowPlaying?.videoId, nowPlaying?.durationSec]);
+  }, [playing, nowPlaying?.videoId, nowPlaying?.durationSec, showRemaining]);
 
   const triggerSeekRipple = useCallback((dir: 'back' | 'fwd') => {
     setSeekRipple(dir);
@@ -467,9 +471,15 @@ export default function WatchPage() {
   }, [isShort, handleNextYt, handlePrevYt]);
 
   const hideTheaterChrome = theater && playing && idle && !menuOpen;
+  const toggleBtn = (on: boolean) =>
+    `grid size-7 place-items-center rounded-full transition ${
+      on
+        ? 'bg-white/20 text-white backdrop-blur-md ring-1 ring-white/25 shadow-sm'
+        : 'text-white/75 hover:bg-white/10 hover:text-white'
+    }`;
 
   const videoPlayerBox = (
-    <div className={`relative isolate ${theater && lightsOff ? 'z-30' : ''}`}>
+    <div className={`relative isolate ${theater ? '-mx-(--body-gutter)' : ''} ${theater && lightsOff ? 'z-30' : ''}`}>
       {ambientLight && !isShort && id && (
         <>
           <img
@@ -493,12 +503,12 @@ export default function WatchPage() {
       )}
       <div
         ref={videoBoxRef}
-        className={`group relative overflow-hidden rounded-2xl bg-black ${
+        className={`group relative overflow-hidden bg-black ${
           isShort
-            ? 'mx-auto aspect-[9/16] h-[min(78vh,680px)]'
+            ? 'mx-auto aspect-[9/16] h-[min(78vh,680px)] rounded-2xl'
             : theater
-              ? 'h-[min(74vh,56.25vw)] w-full'
-              : 'aspect-video w-full'
+              ? 'h-[calc(100dvh-132px)] min-h-[420px] w-full rounded-none'
+              : 'aspect-video w-full rounded-2xl'
         }`}
         style={hideTheaterChrome ? { cursor: 'none' } : undefined}
         onPointerMove={wakeVideo}
@@ -555,10 +565,10 @@ export default function WatchPage() {
         <img
           src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
           alt={title}
-          className="absolute inset-0 size-full object-contain"
+          className={`absolute inset-0 size-full ${theater && videoFill ? 'object-cover' : 'object-contain'}`}
         />
       )}
-      <VideoSurface fit="contain" className={`size-full ${videoAvailable ? 'opacity-100' : 'opacity-0'}`} />
+      <VideoSurface fit={theater && videoFill ? 'cover' : 'contain'} className={`size-full ${videoAvailable ? 'opacity-100' : 'opacity-0'}`} />
       {holding2x && (
         <div className="pointer-events-none absolute top-4 left-1/2 z-20 -translate-x-1/2 rounded-full bg-black/75 px-3 py-1 text-xs font-semibold text-white backdrop-blur-md">
           2x &gt;&gt;
@@ -674,9 +684,15 @@ export default function WatchPage() {
             >
               <SkipForward size={15} />
             </button>
-            <span ref={timeRef} className="ml-1 text-[11px] font-medium tabular-nums text-white/90">
+            <button
+              ref={timeRef}
+              type="button"
+              onClick={() => setShowRemaining((v) => !v)}
+              title="Click to toggle remaining time"
+              className="ml-1 rounded-md px-1 py-0.5 text-[11px] font-medium tabular-nums text-white/90 hover:bg-white/10"
+            >
               0:00 / 0:00
-            </span>
+            </button>
           </div>
 
           {videoBarLayout === 'inline' && (
@@ -720,9 +736,7 @@ export default function WatchPage() {
                   return next;
                 });
               }}
-              className={`grid size-7 place-items-center rounded-lg transition ${
-                loopVideo ? 'bg-key/25 text-key' : 'text-white/85 hover:bg-white/15 hover:text-white'
-              }`}
+              className={toggleBtn(loopVideo)}
             >
               <Repeat size={14} />
             </button>
@@ -820,9 +834,7 @@ export default function WatchPage() {
                     return next;
                   });
                 }}
-                className={`grid size-7 place-items-center rounded-lg transition ${
-                  ambientLight ? 'bg-white/15 text-amber-300' : 'text-white/75 hover:bg-white/15 hover:text-white'
-                }`}
+                className={toggleBtn(ambientLight)}
               >
                 <Sparkles size={14} />
               </button>
@@ -836,11 +848,23 @@ export default function WatchPage() {
                 aria-pressed={lightsOff}
                 title={lightsOff ? 'Lights on' : 'Lights off'}
                 onClick={() => setLightsOff((v) => !v)}
-                className={`grid size-7 place-items-center rounded-lg transition ${
-                  lightsOff ? 'bg-key/25 text-key' : 'text-white/85 hover:bg-white/15 hover:text-white'
-                }`}
+                className={toggleBtn(lightsOff)}
               >
                 <Moon size={14} />
+              </button>
+            )}
+
+            {/* Fill / Fit (Crop black bars in Theater) */}
+            {theater && !isShort && (
+              <button
+                type="button"
+                aria-label={videoFill ? 'Fit video' : 'Fill video'}
+                aria-pressed={videoFill}
+                title={videoFill ? 'Fit to frame' : 'Fill black space'}
+                onClick={() => setVideoFill((v) => !v)}
+                className={toggleBtn(videoFill)}
+              >
+                <Scan size={14} />
               </button>
             )}
 
@@ -850,7 +874,7 @@ export default function WatchPage() {
               aria-label="Capture frame"
               title="Save frame screenshot"
               onClick={captureScreenshot}
-              className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white max-sm:hidden"
+              className="grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/10 hover:text-white max-sm:hidden"
             >
               <Camera size={14} />
             </button>
@@ -860,7 +884,7 @@ export default function WatchPage() {
               aria-label="Picture-in-Picture (P)"
               title="Picture-in-Picture (P)"
               onClick={() => void togglePictureInPicture()}
-              className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
+              className="grid size-7 place-items-center rounded-full text-white/75 hover:bg-white/10 hover:text-white"
             >
               <PictureInPicture2 size={15} />
             </button>
@@ -871,9 +895,7 @@ export default function WatchPage() {
                 aria-pressed={theater}
                 title={theater ? 'Exit Theater mode (T)' : 'Theater mode (T)'}
                 onClick={() => setTheater((v) => !v)}
-                className={`grid size-7 place-items-center rounded-lg transition ${
-                  theater ? 'bg-white/15 text-white' : 'text-white/85 hover:bg-white/15 hover:text-white'
-                }`}
+                className={toggleBtn(theater)}
               >
                 <RectangleHorizontal size={15} />
               </button>
