@@ -882,7 +882,12 @@ export default function WatchPage() {
               type="button"
               aria-label="Full screen (F)"
               title="Full screen (F)"
-              onClick={() => useUi.getState().setFullScreen(true)}
+              onClick={() => {
+                if (document.fullscreenElement) {
+                  void document.exitFullscreen().catch(() => {});
+                }
+                useUi.getState().setFullScreen(true);
+              }}
               className="grid size-7 place-items-center rounded-lg text-white/85 hover:bg-white/15 hover:text-white"
             >
               <Maximize2 size={15} />
