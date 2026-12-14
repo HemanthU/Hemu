@@ -14,15 +14,15 @@ import type { YouTubeEngine } from './engine';
  */
 
 /** Past this the picture jumps to the audio; under it, its rate is nudged. */
-const SEEK_DRIFT_SEC = 0.6;
-const IGNORE_DRIFT_SEC = 0.03;
+const SEEK_DRIFT_SEC = 1.5;
+const IGNORE_DRIFT_SEC = 0.04;
 const SYNC_EVERY_MS = 250;
 
 /**
- * Start around 720p (~2.5 Mbps) so playback begins quickly without immediate
+ * Start around 720p (~1.8 Mbps) so playback begins quickly without immediate
  * stalls, then let Shaka ABR climb to 1080p once bandwidth is measured.
  */
-const AUTO_START_BPS = 4_500_000;
+const AUTO_START_BPS = 1_800_000;
 
 /**
  * What Auto climbs to: H.264 tops out here on YouTube and every browser
@@ -38,6 +38,7 @@ let source: { engine: YouTubeEngine; audio: HTMLAudioElement } | null = null;
 let loaded: string | null = null;
 let loadedQuality: VideoQuality | null = null;
 let generation = 0;
+let retriedVideoId: string | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
 let listening: HTMLAudioElement | null = null;
 
@@ -183,10 +184,15 @@ async function refresh(): Promise<void> {
     loaded = null;
     loadedQuality = null;
     useVideo.setState({ videoId: null });
-    // A height this machine can't decode shouldn't cost the picture: back to Auto, which is H.264.
+    // A height this machine can't decode shouldn't cost the picture: back to Auto.
     if (quality !== 'auto') {
       trackLog.w(`video: ${qualityLabel(quality)} wouldn't play; back to Auto`, stream.videoId);
       setVideoQuality('auto');
+    } else if (retriedVideoId !== stream.videoId) {
+      retriedVideoId = stream.videoId;
+      setTimeout(() => {
+        if (run === generation && source && useVideo.getState().surfaces > 0) void refresh();
+      }, 1500);
     }
   }
 }
@@ -221,12 +227,15 @@ function sync() {
     if (video.paused) void video.play().catch(() => {});
     return;
   }
-  if (Math.abs(drift) > SEEK_DRIFT_SEC || audio.paused) {
+  if (Math.abs(drift) > SEEK_DRIFT_SEC && (audio.paused || video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA || Math.abs(drift) > 3.0)) {
+    if (Math.abs(drift) > IGNORE_DRIFT_SEC) video.currentTime = audio.currentTime;
+    video.playbackRate = audio.playbackRate;
+  } else if (audio.paused) {
     if (Math.abs(drift) > IGNORE_DRIFT_SEC) video.currentTime = audio.currentTime;
     video.playbackRate = audio.playbackRate;
   } else {
-    // Catch up (or wait) over about a second, rather than jumping.
-    const nudge = Math.abs(drift) > IGNORE_DRIFT_SEC ? Math.max(-0.1, Math.min(0.1, -drift)) : 0;
+    // Catch up (or wait) smoothly rather than jumping and flushing the buffer.
+    const nudge = Math.abs(drift) > IGNORE_DRIFT_SEC ? Math.max(-0.15, Math.min(0.15, -drift)) : 0;
     video.playbackRate = audio.playbackRate * (1 + nudge);
   }
   if (audio.paused && !video.paused) video.pause();
