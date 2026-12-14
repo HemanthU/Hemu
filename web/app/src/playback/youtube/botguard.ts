@@ -131,6 +131,29 @@ class BotguardService {
     return undefined;
   }
 
+  /**
+   * Returns a cached/ready WebPO token immediately, or waits at most [maxWaitMs]
+   * before falling back to a cold-start token so playback never stalls on BotGuard.
+   */
+  async fastMint(contentBinding: string, maxWaitMs = 350): Promise<string | undefined> {
+    const known = this.tokens.get(contentBinding);
+    if (known && Date.now() < this.expiresAt - RENEW_MARGIN_MS) return known;
+    if (this.minter) return this.mint(contentBinding);
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    try {
+      const winner = await Promise.race([
+        this.mint(contentBinding),
+        new Promise<'timeout'>((resolve) => {
+          timer = setTimeout(() => resolve('timeout'), maxWaitMs);
+        }),
+      ]);
+      if (winner !== 'timeout') return winner;
+      return await this.coldStartToken(contentBinding).catch(() => undefined);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+  }
+
   private dispose() {
     this.client?.shutdown();
     this.client = undefined;

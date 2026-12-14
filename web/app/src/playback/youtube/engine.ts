@@ -14,7 +14,9 @@ import {
   CLIENT_ATTEMPTS,
   usesWebPo,
   excludeClient,
+  invalidateResolved,
   playerRequest,
+  rememberWorkingClient,
   resolvePlayer,
   UnplayableError,
   type PlayerClientName,
@@ -230,6 +232,7 @@ export class YouTubeEngine {
         this.checkCurrent(generation);
         try {
           const track = await this.startStream(player, resolved, startSec, autoplay, generation);
+          rememberWorkingClient(resolved.client);
           trackLog.i(
             `playing via ${track.client}, ${track.format}, first audio after ${Math.round(performance.now() - started)}ms`,
             videoId,
@@ -239,6 +242,7 @@ export class YouTubeEngine {
           if (error instanceof SupersededError) throw error;
           lastError = error;
           skip.add(resolved.client);
+          invalidateResolved(videoId);
           excludeClient(videoId, resolved.client, `streaming failed: ${describe(error)}`, resolved.signed);
         }
       }
@@ -333,7 +337,7 @@ export class YouTubeEngine {
     }
     // BotGuard clients attach the streaming token to every media URL, as
     // InnerTubeX does on Android (`pot`, bound to the videoId).
-    const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
+    const pot = usesWebPo(client) ? await botguard.fastMint(videoId) : undefined;
     return info.toDash({
       format_filter: (format) => format.has_video || !format.has_audio,
       url_transformer: (url) => {
@@ -391,7 +395,7 @@ export class YouTubeEngine {
     const wantedHasVp9OrAvc =
       wanted !== null &&
       pictures.some((f) => f.height === wanted && !(f.mime_type?.toLowerCase().includes('av01') ?? false));
-    const pot = usesWebPo(client) ? await botguard.mint(videoId) : undefined;
+    const pot = usesWebPo(client) ? await botguard.fastMint(videoId) : undefined;
     const manifest = await info.toDash({
       // YouTube.js drops the formats this returns true for.
       format_filter: (format) => {
