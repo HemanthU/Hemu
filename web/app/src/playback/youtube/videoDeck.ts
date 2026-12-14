@@ -220,14 +220,15 @@ function listen(audio: HTMLAudioElement) {
 function sync() {
   const audio = source?.audio;
   const video = getVideoElement();
-  if (!audio || !loaded || useVideo.getState().videoId !== loaded || video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+  if (!audio || !loaded || useVideo.getState().videoId !== loaded) return;
+  if (!audio.paused && video.paused) void video.play().catch(() => {});
+  if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
   const drift = video.currentTime - audio.currentTime;
   // Don't repeatedly hard-seek while the video decoder is still buffering unless drift is large.
-  if (!audio.paused && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && Math.abs(drift) < 1.5) {
-    if (video.paused) void video.play().catch(() => {});
+  if (!audio.paused && video.readyState < HTMLMediaElement.HAVE_FUTURE_DATA && Math.abs(drift) < 4.0) {
     return;
   }
-  if (Math.abs(drift) > SEEK_DRIFT_SEC && (audio.paused || video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA || Math.abs(drift) > 3.0)) {
+  if (Math.abs(drift) > SEEK_DRIFT_SEC && (audio.paused || video.readyState >= HTMLMediaElement.HAVE_FUTURE_DATA || Math.abs(drift) > 4.0)) {
     if (Math.abs(drift) > IGNORE_DRIFT_SEC) video.currentTime = audio.currentTime;
     video.playbackRate = audio.playbackRate;
   } else if (audio.paused) {
