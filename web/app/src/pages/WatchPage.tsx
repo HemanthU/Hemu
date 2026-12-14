@@ -142,10 +142,13 @@ export default function WatchPage() {
     usePlayer.getState().seek(Math.max(0, cur + delta));
   };
 
+  const startedIdRef = useRef<string | null>(null);
+
   // Start playing when navigating directly to /watch/:id
   useEffect(() => {
     if (!id) return;
-    if (nowPlaying?.videoId === id) return;
+    if (nowPlaying?.videoId === id || startedIdRef.current === id) return;
+    startedIdRef.current = id;
     const title = watchInfo.data?.title || 'YouTube Video';
     const channel = watchInfo.data?.channel || '';
     const item: MusicItem = {

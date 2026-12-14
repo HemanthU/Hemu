@@ -40,6 +40,7 @@ let loadedQuality: VideoQuality | null = null;
 let generation = 0;
 let retriedVideoId: string | null = null;
 let timer: ReturnType<typeof setInterval> | null = null;
+let unloadGraceTimer: ReturnType<typeof setTimeout> | null = null;
 let listening: HTMLAudioElement | null = null;
 
 async function ensurePlayer(): Promise<shaka.Player> {
@@ -104,17 +105,43 @@ export function followVideo(engine: YouTubeEngine, audio: HTMLAudioElement): voi
 /** Nothing is playing: drop the picture. */
 export function stopVideo(): void {
   source = null;
+  if (unloadGraceTimer) {
+    clearTimeout(unloadGraceTimer);
+    unloadGraceTimer = null;
+  }
   void refresh();
 }
 
 useVideo.subscribe((state, previous) => {
-  if (state.surfaces > 0 !== previous.surfaces > 0 || state.quality !== previous.quality) void refresh();
+  if (state.surfaces > 0 !== previous.surfaces > 0 || state.quality !== previous.quality) {
+    if (state.surfaces > 0 && unloadGraceTimer) {
+      clearTimeout(unloadGraceTimer);
+      unloadGraceTimer = null;
+    }
+    void refresh();
+  }
 });
 
 async function refresh(): Promise<void> {
+  const surfaces = useVideo.getState().surfaces;
+  // Brief grace period when surfaces momentarily hit 0 during route/player transitions
+  // so moving <video> between elements never unloads and re-buffers the Shaka stream.
+  if (source && surfaces === 0) {
+    if (!unloadGraceTimer) {
+      unloadGraceTimer = setTimeout(() => {
+        unloadGraceTimer = null;
+        if (useVideo.getState().surfaces === 0) void refresh();
+      }, 900);
+    }
+    return;
+  }
+  if (unloadGraceTimer) {
+    clearTimeout(unloadGraceTimer);
+    unloadGraceTimer = null;
+  }
   const run = ++generation;
   const quality = useVideo.getState().quality;
-  const wanted = source && useVideo.getState().surfaces > 0 ? source : null;
+  const wanted = source && surfaces > 0 ? source : null;
   const stream = wanted ? await wanted.engine.videoStream(quality === 'auto' ? null : quality).catch(() => null) : null;
   if (run !== generation) return;
   if (!stream) {

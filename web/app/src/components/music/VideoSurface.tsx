@@ -7,8 +7,19 @@ import { claimVideoSurface, type VideoFit } from '@/state/video';
  * it also tells the player the picture is wanted: with no surface mounted, a
  * music video's picture isn't streamed at all.
  */
-export function VideoSurface({ fit = 'cover', className }: { fit?: VideoFit; className?: string }) {
+export function VideoSurface({
+  fit = 'cover',
+  className,
+  active = true,
+}: {
+  fit?: VideoFit;
+  className?: string;
+  active?: boolean;
+}) {
   const host = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => claimVideoSurface(host.current!, fit), [fit]);
+  useLayoutEffect(() => {
+    if (!active || !host.current) return;
+    return claimVideoSurface(host.current, fit);
+  }, [fit, active]);
   return <div ref={host} className={className} aria-hidden="true" />;
 }

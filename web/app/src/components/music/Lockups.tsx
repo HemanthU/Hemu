@@ -168,7 +168,7 @@ export function TrackLockup({ item, onPlay }: { item: MusicItem; onPlay?: () => 
       <button className="group/art relative size-12 flex-none overflow-hidden rounded-[8px] shadow-sm" aria-label={`Play ${item.title}`} onClick={play}>
         <Artwork src={item.thumbnail} displayWidth={48} radius="8px" />
         <span
-          className="absolute inset-0 grid place-items-center rounded-[inherit] bg-black/50 text-white opacity-0 backdrop-blur-[2px] transition-opacity duration-150 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
+          className="absolute inset-0 grid place-items-center rounded-[inherit] bg-black/50 text-white opacity-0 transition-opacity duration-150 ease-in group-hover/track:opacity-100 group-focus-visible/art:opacity-100"
           aria-hidden="true"
         >
           <PlayIcon size={18} />

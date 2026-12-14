@@ -154,7 +154,7 @@ const FULL_SIZE =
  * dates readings by sample time" lesson. No React state per frame: the time is
  * written straight onto the element.
  */
-function LyricsView({ ttml, full, offsetMs = 0 }: { ttml: string; full: boolean; offsetMs?: number }) {
+function LyricsView({ ttml, full, offsetMs = 0, active = true }: { ttml: string; full: boolean; offsetMs?: number; active?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const element = useRef<AmLyricsElement | null>(null);
   const deck = usePlayer((s) => s.deck);
@@ -230,7 +230,7 @@ function LyricsView({ ttml, full, offsetMs = 0 }: { ttml: string; full: boolean;
   useEffect(() => {
     const audio = getAudio();
     const el = element.current;
-    if (!audio || !el) return;
+    if (!audio || !el || !active) return;
     if (mixing) {
       // A loop mix plays the song from a deck while its element sits paused:
       // follow the mix's playhead, which loops and moves at the ramped tempo.
@@ -290,7 +290,7 @@ function LyricsView({ ttml, full, offsetMs = 0 }: { ttml: string; full: boolean;
       audio.removeEventListener('play', resume);
       audio.removeEventListener('playing', resume);
     };
-  }, [deck, videoId, ttml, mixing, offsetMs]);
+  }, [deck, videoId, ttml, mixing, offsetMs, active]);
 
   // am-lyrics renders and scrolls itself; it only needs the space. Full screen fades it out at the top and bottom.
   return (
@@ -490,7 +490,7 @@ const fullSizes =
  * (report §7), and the right-hand column of the full-screen player, where the
  * lines are larger and the player's mesh stands in for the Canvas.
  */
-export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' }) {
+export function LyricsPanel({ variant = 'panel', active = true }: { variant?: 'panel' | 'full'; active?: boolean }) {
   const lyrics = useLyrics();
   const hasTrack = usePlayer((s) => s.nowPlaying !== null);
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
@@ -527,7 +527,7 @@ export function LyricsPanel({ variant = 'panel' }: { variant?: 'panel' | 'full' 
           <Loader2 size={20} className="animate-spin" />
         </div>
       ) : result ? (
-        <LyricsView ttml={result.ttml} full={full} offsetMs={offsetMs} />
+        <LyricsView ttml={result.ttml} full={full} offsetMs={offsetMs} active={active} />
       ) : picked ? (
         <div className={empty}>
           <p className={emptyTitle}>Not on {sourceById(picked)?.label ?? 'this provider'}</p>

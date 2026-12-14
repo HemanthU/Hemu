@@ -20,7 +20,7 @@ import { albumHref } from '@/components/music/links';
 import { MotionArtwork } from '@/components/music/MotionArtwork';
 import { VideoSurface } from '@/components/music/VideoSurface';
 import { useTrackMotion } from '@/data/apple/motionArt';
-import { sizedArtwork } from '@/lib/artwork';
+import { isArtworkCached, markArtworkCached, sizedArtwork } from '@/lib/artwork';
 import { getPlayhead, usePlayer } from '@/state/player';
 import { useUi } from '@/state/ui';
 import { togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
@@ -46,8 +46,8 @@ function useBrowserFullScreen(): boolean {
 }
 
 /** The seek line under the track's names: thicker on hover, with the times beneath its ends. */
-function Scrubber() {
-  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber();
+function Scrubber({ active }: { active: boolean }) {
+  const { bar, elapsed, remaining, mixLabel, dragging, handlers } = useScrubber(active);
   return (
     <div className="group/scrub mt-3.5" data-dragging={dragging || undefined}>
       {/* A taller hit area than the line it carries. */}
@@ -163,6 +163,8 @@ export function FullScreenPlayer() {
   const motion = useTrackMotion(nowPlaying?.title, nowPlaying?.artist, track?.album?.name);
   const { pathname } = useLocation();
   const openedAt = useRef(pathname);
+  const openerRef = useRef<HTMLElement | null>(null);
+  const open = useUi((s) => s.fullScreen);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
   const waveformScrubber = usePlayer((s) => s.waveformScrubber);
   const setFullScreen = useUi((s) => s.setFullScreen);
@@ -195,9 +197,14 @@ export function FullScreenPlayer() {
   };
 
   useEffect(() => {
+    picked.current = false;
+  }, [nowPlaying?.videoId]);
+
+  useEffect(() => {
+    if (!open) return;
     const isVideo = Boolean(nowPlaying && useVideo.getState().videoId === nowPlaying.videoId);
     setPanel(isVideo ? null : 'lyrics');
-  }, [setPanel]);
+  }, [open, setPanel]);
 
   useEffect(() => {
     if (video && !picked.current) setPanel(null);
@@ -209,30 +216,36 @@ export function FullScreenPlayer() {
     idleTimer.current = setTimeout(() => setIdle(true), IDLE_MS);
   };
   useEffect(() => {
-    wake();
+    if (open) wake();
     return () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
     };
-  }, []);
+  }, [open]);
 
   useEffect(() => {
-    const opener = document.activeElement as HTMLElement | null;
-    close.current?.focus({ preventScroll: true });
-    return () => {
-      if (enteredBrowserFullScreen.current && document.fullscreenElement) void document.exitFullscreen();
-      opener?.focus({ preventScroll: true });
-    };
-  }, []);
+    if (open) {
+      openedAt.current = pathname;
+      openerRef.current = document.activeElement as HTMLElement | null;
+      close.current?.focus({ preventScroll: true });
+    } else {
+      if (enteredBrowserFullScreen.current && document.fullscreenElement) {
+        void document.exitFullscreen();
+        enteredBrowserFullScreen.current = false;
+      }
+      openerRef.current?.focus({ preventScroll: true });
+      openerRef.current = null;
+    }
+  }, [open]);
 
   // A title, artist or album link went somewhere: get out of the way so the page shows.
   useEffect(() => {
-    if (pathname !== openedAt.current) setFullScreen(false);
-  }, [pathname, setFullScreen]);
+    if (open && pathname !== openedAt.current) setFullScreen(false);
+  }, [open, pathname, setFullScreen]);
 
   // Nothing left to show once the queue ends.
   useEffect(() => {
-    if (!nowPlaying) setFullScreen(false);
-  }, [nowPlaying, setFullScreen]);
+    if (open && !nowPlaying) setFullScreen(false);
+  }, [open, nowPlaying, setFullScreen]);
 
   const toggleBrowserFullScreen = () => {
     if (document.fullscreenElement) {
@@ -261,25 +274,29 @@ export function FullScreenPlayer() {
     <div
       // Over everything but menus and dialogs, which portal above it. The on-dark colours come from tokens.css (data-full-screen).
       // --art, the artwork's side: Apple's 461px at 1440px wide, and never taller than the screen leaves room for.
-      className="fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate animate-enter overflow-hidden text-primary [--art:min(32vw,calc(100dvh-330px),720px)] motion-reduce:[animation-name:fade-in] max-md:[--art:min(84vw,calc(100dvh-330px),420px)]"
+      className={`fixed inset-0 z-[calc(var(--z-contextual-menus)-2)] isolate overflow-hidden text-primary transition-opacity duration-200 ease-out [--art:min(32vw,calc(100dvh-330px),720px)] max-md:[--art:min(84vw,calc(100dvh-330px),420px)] ${
+        open ? 'visible opacity-100' : 'pointer-events-none invisible opacity-0'
+      }`}
       role="dialog"
-      aria-modal="true"
+      aria-modal={open || undefined}
+      aria-hidden={!open || undefined}
+      inert={!open || undefined}
       aria-label="Now Playing"
       data-full-screen
       data-paused={!playing || undefined}
-      onPointerMove={wake}
-      onPointerDown={wake}
-      onKeyDown={wake}
-      style={theater && playing && idle ? { cursor: 'none' } : undefined}
+      onPointerMove={open ? wake : undefined}
+      onPointerDown={open ? wake : undefined}
+      onKeyDown={open ? wake : undefined}
+      style={open && theater && playing && idle ? { cursor: 'none' } : undefined}
     >
       {/* Held still under a music video on its own, which covers it. */}
-      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={playing && !theater} />
+      <MeshBackdrop artworkUrl={nowPlaying.artworkUrl} playing={open && playing && !theater} />
       {theater && (
         <div
           className="absolute inset-0 animate-fade-in bg-black"
           onClick={() => usePlayer.getState().togglePlay()}
         >
-          <VideoSurface fit="contain" className="size-full" />
+          <VideoSurface fit="contain" className="size-full" active={open && theater} />
         </div>
       )}
 
@@ -340,39 +357,53 @@ export function FullScreenPlayer() {
               video ? ' aspect-video overflow-hidden bg-black' : ' aspect-square'
             }${playing ? '' : ' scale-92'}${column ? ' max-md:hidden' : ''}${theater ? ' hidden' : ''}`}
           >
-            {nowPlaying.artworkUrl && (
-              <>
-                <img
-                  key={`glow-${nowPlaying.artworkUrl}`}
-                  // The radiosity glow: a small copy, blurred and saturated, behind the artwork.
-                  className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
-                  src={sizedArtwork(nowPlaying.artworkUrl, 60)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-                />
-                <img
-                  key={nowPlaying.artworkUrl}
-                  className={`${artworkLayer} bg-[#ffffff12] shadow-[0_4px_10px_#0000001a] data-loaded:opacity-100`}
-                  src={sizedArtwork(nowPlaying.artworkUrl, 600)}
-                  alt=""
-                  referrerPolicy="no-referrer"
-                  decoding="async"
-                  onLoad={(e) => e.currentTarget.setAttribute('data-loaded', '')}
-                />
-              </>
-            )}
+            {nowPlaying.artworkUrl && (() => {
+              const glowUrl = sizedArtwork(nowPlaying.artworkUrl, 60);
+              const mainUrl = sizedArtwork(nowPlaying.artworkUrl, 600);
+              const glowCached = isArtworkCached(glowUrl);
+              const mainCached = isArtworkCached(mainUrl);
+              return (
+                <>
+                  <img
+                    key={`glow-${nowPlaying.artworkUrl}`}
+                    // The radiosity glow: a small copy, blurred and saturated, behind the artwork.
+                    className={`${artworkLayer} -z-1 translate-y-2 scale-96 blur-[20px] saturate-200 data-loaded:opacity-40`}
+                    data-loaded={glowCached ? '' : undefined}
+                    src={glowUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onLoad={(e) => {
+                      markArtworkCached(glowUrl, e.currentTarget);
+                      e.currentTarget.setAttribute('data-loaded', '');
+                    }}
+                  />
+                  <img
+                    key={nowPlaying.artworkUrl}
+                    className={`${artworkLayer} bg-[#ffffff12] shadow-[0_4px_10px_#0000001a] data-loaded:opacity-100`}
+                    data-loaded={mainCached ? '' : undefined}
+                    src={mainUrl}
+                    alt=""
+                    referrerPolicy="no-referrer"
+                    decoding="async"
+                    onLoad={(e) => {
+                      markArtworkCached(mainUrl, e.currentTarget);
+                      e.currentTarget.setAttribute('data-loaded', '');
+                    }}
+                  />
+                </>
+              );
+            })()}
             {/* Apple's motion artwork, over the cover once it's playing; not under a music video, which covers it. */}
             {motion && !video && (
               <MotionArtwork
                 key={motion.url}
                 motion={motion}
                 className="absolute inset-0 size-full rounded-[inherit] object-cover opacity-0 transition-opacity duration-600 ease-in data-ready:opacity-100"
-                playing={playing}
+                playing={open && playing}
               />
             )}
-            {video && !theater && <VideoSurface className="absolute inset-0" />}
+            {video && !theater && <VideoSurface className="absolute inset-0" active={open && !theater} />}
           </div>
 
           <div className={`flex items-center gap-3${theater ? '' : ' mt-[clamp(20px,3.2vh,32px)]'}${column ? ' max-md:mt-0' : ''}`}>
@@ -419,13 +450,13 @@ export function FullScreenPlayer() {
             )}
           </div>
 
-          {waveformScrubber ? <WaveformScrubber liveSync={!video} /> : <Scrubber />}
+          {waveformScrubber ? <WaveformScrubber liveSync={!video} active={open} /> : <Scrubber active={open} />}
           <Transport isVideo={video} />
         </section>
 
         {showLyrics && (
           <section className="flex min-h-0 animate-fade-in self-stretch" aria-label="Lyrics">
-            <LyricsPanel variant="full" />
+            <LyricsPanel variant="full" active={open && showLyrics} />
           </section>
         )}
         {showQueue && (

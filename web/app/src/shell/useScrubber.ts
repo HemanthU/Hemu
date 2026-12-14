@@ -68,7 +68,7 @@ export function stepPulse(p: Pulse, now: number, beat: { phase: number | null } 
  * nothing re-renders. Pressing or dragging on the scrubber seeks on release.
  * Shared by the LCD and the full-screen player.
  */
-export function useScrubber() {
+export function useScrubber(active = true) {
   const bar = useRef<HTMLDivElement>(null);
   const elapsed = useRef<HTMLSpanElement>(null);
   const remaining = useRef<HTMLSpanElement>(null);
@@ -82,10 +82,13 @@ export function useScrubber() {
   const [dragging, setDragging] = useState<number | null>(null);
 
   useEffect(() => {
+    if (!active) return;
     const audio = getAudio();
     const element = bar.current;
     if (!audio || !element) return;
     let frame = 0;
+    let lastElapsed = '';
+    let lastRemaining = '';
     const draw = () => {
       const duration = audio.duration;
       // during a loop mix the element is paused under the decks: the mix's own playhead
@@ -97,8 +100,16 @@ export function useScrubber() {
       const mix = stepPulse(pulse.current, performance.now(), beat, paused);
       element.style.setProperty('--progress', String(base + (1 - base) * mix.cover));
       element.style.opacity = mix.active ? String(mix.alpha) : '';
-      if (elapsed.current) elapsed.current.textContent = clock(time);
-      if (remaining.current) remaining.current.textContent = `-${clock((duration || 0) - time)}`;
+      const nextElapsed = clock(time);
+      if (elapsed.current && nextElapsed !== lastElapsed) {
+        lastElapsed = nextElapsed;
+        elapsed.current.textContent = nextElapsed;
+      }
+      const nextRemaining = `-${clock((duration || 0) - time)}`;
+      if (remaining.current && nextRemaining !== lastRemaining) {
+        lastRemaining = nextRemaining;
+        remaining.current.textContent = nextRemaining;
+      }
       for (const span of [elapsed.current, remaining.current]) {
         if (span) span.style.opacity = mix.active ? String(1 - mix.cover) : '';
       }
@@ -112,7 +123,7 @@ export function useScrubber() {
       cancelAnimationFrame(frame);
       audio.removeEventListener('seeked', onSeeked);
     };
-  }, [status, deck, dragging, mixing]);
+  }, [active, status, deck, dragging, mixing]);
 
   const fractionAt = (event: React.PointerEvent<HTMLElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

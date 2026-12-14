@@ -27,3 +27,62 @@ export function artworkAtPixels(url: string, px: number): string {
   if (!RESIZABLE.test(url)) return url;
   return `${url.replace(/=[^/=]*$/, '')}=w${px}-h${px}-l90-rj`;
 }
+
+const MAX_ART_CACHE = 150;
+const artCache = new Map<string, HTMLImageElement>();
+
+function touchArtCache(url: string, img: HTMLImageElement) {
+  if (artCache.has(url)) {
+    artCache.delete(url);
+  } else if (artCache.size >= MAX_ART_CACHE) {
+    const oldest = artCache.keys().next().value;
+    if (oldest) artCache.delete(oldest);
+  }
+  artCache.set(url, img);
+}
+
+/** Whether [url] has already finished loading & decoding into the in-memory image cache. */
+export function isArtworkCached(url: string | null | undefined): boolean {
+  if (!url) return false;
+  const img = artCache.get(url);
+  return Boolean(img && img.complete && img.naturalWidth > 0);
+}
+
+/** Records a loaded <img> URL in the cache so subsequent mounts render immediately with no fade delay. */
+export function markArtworkCached(url: string | null | undefined, img?: HTMLImageElement): void {
+  if (!url) return;
+  if (img) {
+    touchArtCache(url, img);
+  } else if (!artCache.has(url)) {
+    const el = new Image();
+    el.referrerPolicy = 'no-referrer';
+    el.src = url;
+    touchArtCache(url, el);
+  }
+}
+
+/** Preloads and decodes a single artwork URL into memory + browser cache. */
+export function preloadArtworkUrl(url: string | null | undefined): void {
+  if (!url || typeof Image === 'undefined') return;
+  if (isArtworkCached(url)) return;
+  if (artCache.has(url)) return;
+  const img = new Image();
+  img.referrerPolicy = 'no-referrer';
+  img.decoding = 'async';
+  touchArtCache(url, img);
+  img.onload = () => {
+    void img.decode?.().catch(() => {});
+  };
+  img.onerror = () => {
+    artCache.delete(url);
+  };
+  img.src = url;
+}
+
+/** Preloads both the mini-player (LCD) and main-player (FullScreenPlayer) artwork sizes for a track. */
+export function preloadTrackArtwork(rawUrl: string | null | undefined): void {
+  if (!rawUrl) return;
+  preloadArtworkUrl(sizedArtwork(rawUrl, 34));
+  preloadArtworkUrl(sizedArtwork(rawUrl, 60));
+  preloadArtworkUrl(sizedArtwork(rawUrl, 600));
+}
