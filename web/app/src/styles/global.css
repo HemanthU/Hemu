@@ -102,6 +102,14 @@
       opacity: 0.7;
     }
   }
+  @keyframes eq-bar {
+    0%, 100% {
+      transform: scaleY(0.32);
+    }
+    50% {
+      transform: scaleY(1);
+    }
+  }
 }
 
 /*

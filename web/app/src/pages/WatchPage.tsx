@@ -85,7 +85,23 @@ export default function WatchPage() {
   const navigate = useNavigate();
   const [descOpen, setDescOpen] = useState(false);
   const [theater, setTheater] = useState(false);
+  const [idle, setIdle] = useState(false);
   const [menuOpen, setMenuOpen] = useState<'speed' | 'quality' | null>(null);
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const videoBoxRef = useRef<HTMLDivElement | null>(null);
+
+  const wakeVideo = useCallback(() => {
+    setIdle(false);
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    idleTimerRef.current = setTimeout(() => setIdle(true), 3000);
+  }, []);
+
+  useEffect(() => {
+    wakeVideo();
+    return () => {
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, [wakeVideo, theater]);
 
   const nowPlaying = usePlayer((s) => s.nowPlaying);
   const playing = usePlayer((s) => s.status === 'playing' || s.status === 'buffering');
@@ -261,20 +277,45 @@ export default function WatchPage() {
     return () => window.removeEventListener('keydown', onKey);
   }, [isShort, handleNextYt, handlePrevYt]);
 
+  const hideTheaterChrome = theater && playing && idle && !menuOpen;
+
   const videoPlayerBox = (
-    <div
-      className={`group relative overflow-hidden rounded-2xl bg-black ${
-        isShort
-          ? 'mx-auto aspect-[9/16] h-[min(78vh,680px)]'
-          : theater
-            ? 'h-[min(74vh,56.25vw)] w-full'
-            : 'aspect-video w-full'
-      }`}
-      onClick={() => {
-        setMenuOpen(null);
-        usePlayer.getState().togglePlay();
-      }}
-    >
+    <div className="relative isolate">
+      {!isShort && id && (
+        <img
+          src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
+          alt=""
+          aria-hidden="true"
+          className={`pointer-events-none absolute inset-0 -z-1 size-full scale-105 rounded-3xl object-cover blur-3xl transition-opacity duration-500 ${
+            theater ? 'opacity-40' : 'opacity-25'
+          }`}
+        />
+      )}
+      <div
+        ref={videoBoxRef}
+        className={`group relative overflow-hidden rounded-2xl bg-black ${
+          isShort
+            ? 'mx-auto aspect-[9/16] h-[min(78vh,680px)]'
+            : theater
+              ? 'h-[min(74vh,56.25vw)] w-full'
+              : 'aspect-video w-full'
+        }`}
+        style={hideTheaterChrome ? { cursor: 'none' } : undefined}
+        onPointerMove={wakeVideo}
+        onPointerDown={wakeVideo}
+        onClick={() => {
+          wakeVideo();
+          setMenuOpen(null);
+          usePlayer.getState().togglePlay();
+        }}
+        onDoubleClick={() => {
+          if (document.fullscreenElement) {
+            void document.exitFullscreen().catch(() => {});
+          } else {
+            void (videoBoxRef.current ?? document.documentElement).requestFullscreen?.().catch(() => {});
+          }
+        }}
+      >
       {!videoAvailable && (
         <img
           src={`https://i.ytimg.com/vi/${id}/hqdefault.jpg`}
@@ -286,7 +327,7 @@ export default function WatchPage() {
       {videoCenterControls && (
         <div
           className={`pointer-events-none absolute inset-0 flex items-center justify-center gap-6 transition-opacity duration-150 ${
-            playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+            hideTheaterChrome ? 'opacity-0' : playing ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
           }`}
         >
           <button
@@ -329,10 +370,11 @@ export default function WatchPage() {
 
       <div
         onClick={(e) => e.stopPropagation()}
+        onDoubleClick={(e) => e.stopPropagation()}
         className={`absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-black/85 via-black/45 to-transparent px-3 ${
           videoBarLayout === 'inline' ? 'pt-4 pb-1.5' : 'pt-5 pb-1.5'
         } transition-opacity duration-150 ${
-          playing && !menuOpen ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
+          hideTheaterChrome ? 'pointer-events-none opacity-0' : playing && !menuOpen ? 'opacity-0 group-hover:opacity-100' : 'opacity-100'
         }`}
       >
         <WaveformScrubber
@@ -504,6 +546,7 @@ export default function WatchPage() {
             </button>
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

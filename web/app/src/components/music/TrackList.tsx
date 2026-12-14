@@ -92,6 +92,26 @@ interface RowProps {
   onPlayRow: () => void;
 }
 
+function EqualizerBars({ playing }: { playing: boolean }) {
+  return (
+    <span className="inline-flex h-3.5 items-end gap-[2px]" aria-hidden="true">
+      {[0, 1, 2].map((i) => (
+        <span
+          key={i}
+          className="w-[2.5px] h-full origin-bottom rounded-full bg-current"
+          style={
+            playing
+              ? {
+                  animation: `eq-bar ${0.68 + i * 0.14}s ease-in-out ${i * 0.15}s infinite`,
+                }
+              : { transform: `scaleY(${0.35 + i * 0.15})` }
+          }
+        />
+      ))}
+    </span>
+  );
+}
+
 function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps) {
   const current = usePlayer((s) => s.nowPlaying?.videoId === track.videoId);
   const playing = usePlayer((s) => s.nowPlaying?.videoId === track.videoId && (s.status === 'playing' || s.status === 'buffering'));
@@ -114,20 +134,20 @@ function Row({ track, variant, position, fallbackArtwork, onPlayRow }: RowProps)
             <>
               <Artwork src={track.thumbnail ?? fallbackArtwork ?? null} displayWidth={40} radius="var(--radius-artwork-small)" />
               {current && (
-                // The playing row's marker: a still play glyph over the artwork (or where the number was).
+                // The playing row's marker: animated equalizer bars over the artwork.
                 <span
-                  className="absolute inset-0 grid place-items-center rounded-artwork-sm bg-[rgb(0_0_0/0.45)] text-white group-hover/row:invisible"
+                  className="absolute inset-0 grid place-items-center rounded-artwork-sm bg-[rgb(0_0_0/0.55)] text-white group-hover/row:invisible"
                   aria-label="Now playing"
                 >
-                  <PlayIcon size={18} />
+                  <EqualizerBars playing={playing} />
                 </span>
               )}
             </>
           ) : (
             <span className="type-body text-secondary group-hover/row:invisible">
               {current ? (
-                <span className="grid place-items-center text-primary group-hover/row:invisible" aria-label="Now playing">
-                  <PlayIcon size={14} />
+                <span className="grid place-items-center text-key group-hover/row:invisible" aria-label="Now playing">
+                  <EqualizerBars playing={playing} />
                 </span>
               ) : (
                 (track.index ?? position)

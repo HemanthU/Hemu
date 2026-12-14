@@ -33,6 +33,7 @@ export function WaveformScrubber({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const hoverTipRef = useRef<HTMLSpanElement | null>(null);
   const elapsedRef = useRef<HTMLSpanElement | null>(null);
   const remainingRef = useRef<HTMLSpanElement | null>(null);
   const mixLabelRef = useRef<HTMLSpanElement | null>(null);
@@ -66,11 +67,20 @@ export function WaveformScrubber({
     onPointerMove: (e: React.PointerEvent<HTMLElement>) => {
       const frac = fractionFromEvent(e);
       hoverFractionRef.current = frac;
+      const tip = hoverTipRef.current;
+      const audio = getAudio();
+      const dur = audio?.duration ?? 0;
+      if (tip && Number.isFinite(dur) && dur > 0) {
+        tip.textContent = clock(frac * dur);
+        tip.style.left = `${Math.min(96, Math.max(4, frac * 100)).toFixed(2)}%`;
+        tip.style.opacity = '1';
+      }
       drawRef.current?.();
       if (dragging !== null) setDragging(frac);
     },
     onPointerLeave: () => {
       hoverFractionRef.current = null;
+      if (hoverTipRef.current) hoverTipRef.current.style.opacity = '0';
       drawRef.current?.();
     },
     onPointerUp: (e: React.PointerEvent<HTMLElement>) => {
@@ -268,6 +278,11 @@ export function WaveformScrubber({
         className={`relative ${compact ? 'h-2' : 'h-11'} w-full cursor-pointer touch-none flex items-center justify-center group`}
         {...handlers}
       >
+        <span
+          ref={hoverTipRef}
+          className="pointer-events-none absolute -top-6 z-20 -translate-x-1/2 rounded-md bg-black/85 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white opacity-0 shadow-md transition-opacity duration-100"
+          aria-hidden="true"
+        />
         <canvas
           ref={canvasRef}
           className="w-full h-full block"
