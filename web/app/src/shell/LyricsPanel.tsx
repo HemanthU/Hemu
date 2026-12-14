@@ -178,7 +178,23 @@ function LyricsView({ ttml, full, offsetMs = 0, active = true }: { ttml: string;
     el.toggleAttribute('data-full', full);
     const onLineClick = (event: Event) => {
       const timestamp = (event as CustomEvent<{ timestamp: number }>).detail?.timestamp;
-      if (typeof timestamp === 'number') usePlayer.getState().seek(timestamp / 1000);
+      if (typeof timestamp !== 'number') return;
+      usePlayer.getState().seek(timestamp / 1000);
+      // Ensure auto-scroll re-engages immediately even if the user scrolled romanized/translated lyrics beforehand.
+      el.autoScroll = true;
+      const am = el as AmLyricsElement & {
+        isUserScrolling?: boolean;
+        setUserScrolling?: (v: boolean) => void;
+        scrollToActiveLine?: () => void;
+      };
+      am.isUserScrolling = false;
+      am.setUserScrolling?.(false);
+      el.currentTime = Math.max(0, timestamp + offsetRef.current);
+      void Promise.resolve(el.updateComplete).then(() => {
+        if (element.current !== el) return;
+        am.isUserScrolling = false;
+        am.scrollToActiveLine?.();
+      });
     };
     el.addEventListener('line-click', onLineClick);
     host.current?.append(el);
@@ -254,32 +270,59 @@ function LyricsView({ ttml, full, offsetMs = 0, active = true }: { ttml: string;
     const clock = new LyricClock(audio.currentTime * 1000);
     let discontinuity = 0;
     let frame = 0;
+    let buffering = false;
+    const hold = () => {
+      cancelAnimationFrame(frame);
+      frame = 0;
+      const ms = audio.currentTime * 1000;
+      clock.hold(ms, performance.now());
+      el.currentTime = Math.max(0, ms + offsetRef.current);
+    };
     const tick = () => {
+      if (audio.paused || buffering) {
+        hold();
+        return;
+      }
       const now = performance.now();
       // The reading and its stamp are taken together.
       el.currentTime = Math.max(0, clock.frame(now, Math.trunc(audio.currentTime * 1000), now, discontinuity) + offsetRef.current);
       frame = requestAnimationFrame(tick);
     };
-    const hold = () => {
+    const resume = () => {
       cancelAnimationFrame(frame);
+      frame = 0;
+      if (audio.paused) {
+        hold();
+        return;
+      }
+      buffering = false;
       const ms = audio.currentTime * 1000;
       clock.hold(ms, performance.now());
       el.currentTime = Math.max(0, ms + offsetRef.current);
-    };
-    const resume = () => {
-      cancelAnimationFrame(frame);
-      clock.restart();
       frame = requestAnimationFrame(tick);
+    };
+    const onWaiting = () => {
+      buffering = true;
+      hold();
+    };
+    const onPlaying = () => {
+      buffering = false;
+      resume();
     };
     const onSeeking = () => {
       discontinuity++;
+      const ms = audio.currentTime * 1000;
+      clock.hold(ms, performance.now());
+      el.currentTime = Math.max(0, ms + offsetRef.current);
       if (audio.paused) hold();
     };
     audio.addEventListener('seeking', onSeeking);
     audio.addEventListener('seeked', onSeeking);
     audio.addEventListener('pause', hold);
+    audio.addEventListener('waiting', onWaiting);
+    audio.addEventListener('stalled', onWaiting);
     audio.addEventListener('play', resume);
-    audio.addEventListener('playing', resume);
+    audio.addEventListener('playing', onPlaying);
     if (audio.paused) hold();
     else resume();
     return () => {
@@ -287,8 +330,10 @@ function LyricsView({ ttml, full, offsetMs = 0, active = true }: { ttml: string;
       audio.removeEventListener('seeking', onSeeking);
       audio.removeEventListener('seeked', onSeeking);
       audio.removeEventListener('pause', hold);
+      audio.removeEventListener('waiting', onWaiting);
+      audio.removeEventListener('stalled', onWaiting);
       audio.removeEventListener('play', resume);
-      audio.removeEventListener('playing', resume);
+      audio.removeEventListener('playing', onPlaying);
     };
   }, [deck, videoId, ttml, mixing, offsetMs, active]);
 
