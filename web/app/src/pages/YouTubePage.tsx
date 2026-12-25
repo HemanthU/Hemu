@@ -1,4 +1,4 @@
-import { Flame, ListPlus, Play, Plus, Search } from 'lucide-react';
+import { Clock, Flame, ListPlus, Play, Plus, Search, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { PageHeader } from '@/components/PageHeader';
@@ -120,7 +120,31 @@ export default function YouTubePage() {
   const signedIn = useSignedIn();
   const [category, setCategory] = useState<string>('All');
   const [query, setQuery] = useState('');
+  const [resumeTick, setResumeTick] = useState(0);
   const sentinelRef = useRef<HTMLDivElement>(null);
+
+  const continueWatching = (() => {
+    void resumeTick;
+    try {
+      const raw = localStorage.getItem('hemu:yt-resume');
+      if (!raw) return [];
+      const map = JSON.parse(raw) as Record<string, { sec: number; duration?: number; title?: string; artist?: string; thumbnail?: string; at: number }>;
+      return Object.entries(map)
+        .filter(([, v]) => v && v.sec > 0)
+        .sort((a, b) => (b[1]?.at ?? 0) - (a[1]?.at ?? 0))
+        .slice(0, 8)
+        .map(([videoId, v]) => ({
+          id: videoId,
+          sec: v.sec,
+          duration: v.duration ?? 0,
+          title: v.title || `Video ${videoId}`,
+          artist: v.artist || 'YouTube',
+          thumbnail: v.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        }));
+    } catch {
+      return [];
+    }
+  })();
 
   const feed = useYouTubeFeed(category);
   const search = useYouTubeVideoSearch(query, query.trim().length > 0);
@@ -222,6 +246,73 @@ export default function YouTubePage() {
             </div>
           ))}
         </div>
+      )}
+
+      {!searching && !isLoading && !error && continueWatching.length > 0 && (
+        <section aria-label="Continue Watching" className="flex flex-col gap-3">
+          <div className="flex items-center gap-2 text-base font-semibold text-primary">
+            <Clock size={17} className="text-key" />
+            <span>Continue Watching</span>
+          </div>
+          <div className="grid grid-cols-4 gap-4 max-xl:grid-cols-3 max-md:grid-cols-2 max-sm:grid-cols-1">
+            {continueWatching.map((cw) => {
+              const pct = cw.duration > 0 ? Math.min(100, Math.round((cw.sec / cw.duration) * 100)) : 0;
+              const item: MusicItem = {
+                kind: 'video',
+                id: cw.id,
+                title: cw.title,
+                subtitle: cw.artist,
+                artists: cw.artist ? [{ id: null, name: cw.artist }] : [],
+                album: null,
+                thumbnail: cw.thumbnail,
+                wide: true,
+                durationSec: cw.duration || null,
+                explicit: false,
+              };
+              return (
+                <div key={cw.id} className="group relative flex flex-col gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleOpenVideo(item, false)}
+                    className="relative overflow-hidden rounded-xl bg-black text-left"
+                  >
+                    <Artwork src={cw.thumbnail} displayWidth={300} aspect={16 / 9} radius="var(--radius-artwork-medium)" />
+                    <span className="absolute right-2 bottom-2.5 rounded-md bg-black/80 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums text-white">
+                      {formatDuration(cw.sec)}
+                      {cw.duration > 0 ? ` / ${formatDuration(cw.duration)}` : ''}
+                    </span>
+                    {pct > 0 && (
+                      <span className="absolute inset-x-0 bottom-0 h-1 bg-white/25">
+                        <span className="block h-full bg-key" style={{ width: `${pct}%` }} />
+                      </span>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${cw.title}`}
+                    title="Remove from Continue Watching"
+                    onClick={() => {
+                      try {
+                        const raw = localStorage.getItem('hemu:yt-resume');
+                        if (raw) {
+                          const map = JSON.parse(raw) as Record<string, unknown>;
+                          delete map[cw.id];
+                          localStorage.setItem('hemu:yt-resume', JSON.stringify(map));
+                          setResumeTick((t) => t + 1);
+                        }
+                      } catch {}
+                    }}
+                    className="absolute top-2 right-2 hidden size-6 place-items-center rounded-full bg-black/75 text-white group-hover:grid hover:bg-black"
+                  >
+                    <X size={12} />
+                  </button>
+                  <div className="truncate text-xs font-semibold text-primary">{cw.title}</div>
+                  <div className="truncate text-[11px] text-secondary">{cw.artist}</div>
+                </div>
+              );
+            })}
+          </div>
+        </section>
       )}
 
       {!isLoading && !error && shorts.length > 0 && (

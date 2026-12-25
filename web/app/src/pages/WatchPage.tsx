@@ -23,7 +23,7 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { SkeletonBlock, SkeletonLine } from '@/components/Skeleton';
 import { Artwork } from '@/components/music/Artwork';
@@ -38,26 +38,49 @@ import { useUi } from '@/state/ui';
 import { getVideoElement, qualityLabel, setVideoQuality, togglePictureInPicture, useHasVideo, useVideo } from '@/state/video';
 import { useYouTubeQueue } from '@/state/youtubeQueue';
 
+const LyricsPanel = lazy(() => import('@/shell/LyricsPanel').then((m) => ({ default: m.LyricsPanel })));
+
 const AMBIENT_KEY = 'hemu:ambient-light';
 const RESUME_KEY = 'hemu:yt-resume';
 
-function readResumeMap(): Record<string, { sec: number; at: number }> {
+export interface ResumeEntry {
+  sec: number;
+  duration?: number;
+  title?: string;
+  artist?: string;
+  thumbnail?: string;
+  at: number;
+}
+
+function readResumeMap(): Record<string, ResumeEntry> {
   try {
     const raw = localStorage.getItem(RESUME_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, { sec: number; at: number }>) : {};
+    return raw ? (JSON.parse(raw) as Record<string, ResumeEntry>) : {};
   } catch {
     return {};
   }
 }
 
-function saveResumePosition(videoId: string, sec: number, duration: number) {
+function saveResumePosition(
+  videoId: string,
+  sec: number,
+  duration: number,
+  meta?: { title?: string; artist?: string; thumbnail?: string },
+) {
   if (!videoId || !Number.isFinite(duration) || duration < 90) return;
   try {
     const map = readResumeMap();
     if (sec < 10 || sec > duration - 15) {
       delete map[videoId];
     } else {
-      map[videoId] = { sec: Math.floor(sec), at: Date.now() };
+      map[videoId] = {
+        sec: Math.floor(sec),
+        duration: Math.floor(duration),
+        title: meta?.title || map[videoId]?.title,
+        artist: meta?.artist || map[videoId]?.artist,
+        thumbnail: meta?.thumbnail || map[videoId]?.thumbnail || `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`,
+        at: Date.now(),
+      };
       const keys = Object.keys(map);
       if (keys.length > 50) {
         keys.sort((a, b) => (map[a]?.at ?? 0) - (map[b]?.at ?? 0));
@@ -152,7 +175,9 @@ export default function WatchPage() {
   const [loopVideo, setLoopVideo] = useState(false);
   const [videoFill, setVideoFill] = useState(false);
   const [showRemaining, setShowRemaining] = useState(false);
+  const [asideTab, setAsideTab] = useState<'up-next' | 'lyrics'>('up-next');
   const [holding2x, setHolding2x] = useState(false);
+  const lastTapRef = useRef<{ time: number; side: 'left' | 'right' | 'mid' }>({ time: 0, side: 'mid' });
   const [seekRipple, setSeekRipple] = useState<'back' | 'fwd' | null>(null);
   const [idle, setIdle] = useState(false);
   const [menuOpen, setMenuOpen] = useState<'speed' | 'quality' | null>(null);
@@ -184,6 +209,7 @@ export default function WatchPage() {
   const muted = usePlayer((s) => s.muted);
   const volume = usePlayer((s) => s.volume);
   const playbackRate = usePlayer((s) => s.playbackRate);
+  const abLoop = usePlayer((s) => s.abLoop);
   const videoCenterControls = useUi((s) => s.videoCenterControls);
   const videoBarLayout = useUi((s) => s.videoBarLayout);
   const heights = useVideo((s) => s.heights);
@@ -326,14 +352,19 @@ export default function WatchPage() {
       tryRestore();
       audio.addEventListener('loadedmetadata', tryRestore, { once: true });
     }
+    const meta = {
+      title: watchInfo.data?.title || nowPlaying?.title,
+      artist: watchInfo.data?.channel || nowPlaying?.artist,
+      thumbnail: nowPlaying?.artworkUrl ?? undefined,
+    };
     const timer = setInterval(() => {
-      saveResumePosition(id, audio.currentTime, audio.duration);
+      saveResumePosition(id, audio.currentTime, audio.duration, meta);
     }, 5000);
     return () => {
       clearInterval(timer);
-      saveResumePosition(id, audio.currentTime, audio.duration);
+      saveResumePosition(id, audio.currentTime, audio.duration, meta);
     };
-  }, [id, nowPlaying?.videoId]);
+  }, [id, nowPlaying?.videoId, nowPlaying?.title, nowPlaying?.artist, nowPlaying?.artworkUrl, watchInfo.data?.title, watchInfo.data?.channel]);
 
   const captureScreenshot = useCallback(() => {
     const videoEl = getVideoElement();
@@ -560,6 +591,21 @@ export default function WatchPage() {
             void (videoBoxRef.current ?? document.documentElement).requestFullscreen?.().catch(() => {});
           }
         }}
+        onTouchEnd={(e) => {
+          const rect = e.currentTarget.getBoundingClientRect();
+          const touch = e.changedTouches[0];
+          if (!touch || rect.width <= 0) return;
+          const relX = (touch.clientX - rect.left) / rect.width;
+          const side: 'left' | 'right' | 'mid' = relX < 0.35 ? 'left' : relX > 0.65 ? 'right' : 'mid';
+          const now = Date.now();
+          if (side !== 'mid' && lastTapRef.current.side === side && now - lastTapRef.current.time < 300) {
+            e.preventDefault();
+            seekBy(side === 'left' ? -10 : 10);
+            lastTapRef.current = { time: 0, side: 'mid' };
+          } else {
+            lastTapRef.current = { time: now, side };
+          }
+        }}
       >
       {!videoAvailable && (
         <img
@@ -739,6 +785,41 @@ export default function WatchPage() {
               className={toggleBtn(loopVideo)}
             >
               <Repeat size={14} />
+            </button>
+
+            {/* A-B Loop */}
+            <button
+              type="button"
+              aria-label="A-B Loop"
+              aria-pressed={abLoop.a !== null}
+              title={
+                abLoop.a === null
+                  ? 'Set A-B Loop start (A)'
+                  : abLoop.b === null
+                    ? `A=${clock(abLoop.a)} — Click to set end (B)`
+                    : `A-B Loop ${clock(abLoop.a)}–${clock(abLoop.b)} (click to clear)`
+              }
+              onClick={() => {
+                const p = usePlayer.getState();
+                if (abLoop.a === null) {
+                  p.setLoopA();
+                  showToast('Loop A point set', 'info');
+                } else if (abLoop.b === null) {
+                  p.setLoopB();
+                  const nextB = usePlayer.getState().abLoop.b;
+                  showToast(nextB ? `Looping ${clock(abLoop.a)} – ${clock(nextB)}` : 'Move past A to set B', 'info');
+                } else {
+                  p.clearAbLoop();
+                  showToast('A-B loop cleared', 'info');
+                }
+              }}
+              className={`h-7 rounded-full px-1.5 text-[10px] font-bold tracking-tight transition ${
+                abLoop.a !== null
+                  ? 'bg-white/20 text-white backdrop-blur-md ring-1 ring-white/25 shadow-sm'
+                  : 'text-white/75 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              {abLoop.a === null ? 'A-B' : abLoop.b === null ? 'A…' : 'A-B'}
             </button>
 
             {/* Speed Picker */}
@@ -1005,20 +1086,50 @@ export default function WatchPage() {
           </div>
         </div>
 
-        {/* Right: YT Queue + Auto-Play + Related Videos */}
+        {/* Right: YT Queue / Lyrics + Auto-Play + Related Videos */}
         <aside aria-label="Up Next" className="flex flex-col gap-4">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-primary">Up Next</h2>
-            <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-secondary">
-              <input
-                type="checkbox"
-                checked={autoPlayNext}
-                onChange={(e) => useYouTubeQueue.getState().setAutoPlayNext(e.target.checked)}
-                className="accent-key"
-              />
-              Auto-play
-            </label>
+            <div className="flex items-center gap-1 rounded-xl border border-white/10 bg-white/5 p-0.5">
+              <button
+                type="button"
+                onClick={() => setAsideTab('up-next')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  asideTab === 'up-next' ? 'bg-white/15 text-primary' : 'text-secondary hover:text-primary'
+                }`}
+              >
+                Up Next
+              </button>
+              <button
+                type="button"
+                onClick={() => setAsideTab('lyrics')}
+                className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
+                  asideTab === 'lyrics' ? 'bg-white/15 text-primary' : 'text-secondary hover:text-primary'
+                }`}
+              >
+                Lyrics
+              </button>
+            </div>
+            {asideTab === 'up-next' && (
+              <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-secondary">
+                <input
+                  type="checkbox"
+                  checked={autoPlayNext}
+                  onChange={(e) => useYouTubeQueue.getState().setAutoPlayNext(e.target.checked)}
+                  className="accent-key"
+                />
+                Auto-play
+              </label>
+            )}
           </div>
+
+          {asideTab === 'lyrics' ? (
+            <div className="flex h-[520px] flex-col overflow-hidden rounded-2xl border border-white/10 bg-white/[0.03]">
+              <Suspense fallback={null}>
+                <LyricsPanel variant="panel" />
+              </Suspense>
+            </div>
+          ) : (
+            <>
 
           {upcomingYt.length > 0 && (
             <div className="flex flex-col gap-2 rounded-xl border border-white/10 bg-white/[0.03] p-2.5">
@@ -1133,6 +1244,8 @@ export default function WatchPage() {
                 );
               })}
             </div>
+          )}
+            </>
           )}
         </aside>
       </div>

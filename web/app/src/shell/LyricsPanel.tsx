@@ -1,6 +1,6 @@
 // Registers <am-lyrics>.
 import '@uimaxbai/am-lyrics/am-lyrics.js';
-import { Check, ChevronDown, Loader2, Minus, Settings2 } from 'lucide-react';
+import { Check, ChevronDown, Loader2, Minus, Settings2, Share2 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useCanvas } from '@/data/spotify/canvas';
 import { getBridge } from '@/extension/bridge';
@@ -12,6 +12,7 @@ import { enabledSources } from '@/lyrics/settings';
 import { sourceById, type LyricsSourceId } from '@/lyrics/sources';
 import { useLyrics, useLyricsUi } from '@/lyrics/useLyrics';
 import { getAudio, getPlayhead, usePlayer } from '@/state/player';
+import { showToast } from '@/state/toast';
 import { LyricsSettings } from './LyricsSettings';
 
 type AmLyricsElement = HTMLElement & {
@@ -358,17 +359,157 @@ function useUngranted(): string[] {
 
 const NO_STATES: Partial<Record<LyricsSourceId, SourceState>> = {};
 
+const LYRIC_SCALE_KEY = 'hemu:lyric-scale';
+
+function readLyricScale(): number {
+  try {
+    const v = Number(localStorage.getItem(LYRIC_SCALE_KEY));
+    return Number.isFinite(v) && v >= 0.7 && v <= 1.5 ? v : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function parseTtmlLines(ttml: string): { beginMs: number; text: string }[] {
+  try {
+    const doc = new DOMParser().parseFromString(ttml, 'application/xml');
+    const ps = [...doc.querySelectorAll('p')];
+    const toMs = (t: string | null) => {
+      if (!t) return 0;
+      const parts = t.split(':').map(Number);
+      if (parts.some((n) => !Number.isFinite(n))) return 0;
+      return parts.reduce((acc, n) => acc * 60 + n, 0) * 1000;
+    };
+    return ps
+      .map((p) => ({
+        beginMs: toMs(p.getAttribute('begin')),
+        text: (p.textContent ?? '').replace(/\s+/g, ' ').trim(),
+      }))
+      .filter((l) => l.text.length > 0);
+  } catch {
+    return [];
+  }
+}
+
+async function exportLyricCard(ttml: string) {
+  const np = usePlayer.getState().nowPlaying;
+  if (!np) return;
+  const lines = parseTtmlLines(ttml);
+  if (lines.length === 0) {
+    showToast('No lyrics lines to share', 'info');
+    return;
+  }
+  const curMs = (getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0) * 1000;
+  let activeIdx = lines.findIndex((l, i) => {
+    const next = lines[i + 1];
+    return curMs >= l.beginMs && (!next || curMs < next.beginMs);
+  });
+  if (activeIdx < 0) activeIdx = 0;
+  const snippet = lines.slice(activeIdx, activeIdx + 4).map((l) => l.text);
+
+  const W = 1080;
+  const H = 1350;
+  const canvas = document.createElement('canvas');
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return;
+
+  const grad = ctx.createLinearGradient(0, 0, W, H);
+  grad.addColorStop(0, '#1f1c2c');
+  grad.addColorStop(0.5, '#2b1b3d');
+  grad.addColorStop(1, '#101018');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.08)';
+  ctx.beginPath();
+  ctx.roundRect(72, 110, W - 144, H - 220, 44);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.16)';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  if (np.artworkUrl) {
+    try {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.referrerPolicy = 'no-referrer';
+      await new Promise<void>((res, rej) => {
+        img.onload = () => res();
+        img.onerror = () => rej();
+        img.src = np.artworkUrl!;
+      });
+      ctx.save();
+      ctx.beginPath();
+      ctx.roundRect(128, 170, 140, 140, 22);
+      ctx.clip();
+      ctx.drawImage(img, 128, 170, 140, 140);
+      ctx.restore();
+    } catch {
+      // Proceed without artwork if CORS blocks canvas read
+    }
+  }
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 40px system-ui, sans-serif';
+  ctx.fillText(np.title.slice(0, 32), 296, 228);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.68)';
+  ctx.font = '500 30px system-ui, sans-serif';
+  ctx.fillText(np.artist.slice(0, 38), 296, 276);
+
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '700 50px system-ui, sans-serif';
+  let y = 450;
+  for (const line of snippet) {
+    const words = line.split(' ');
+    let row = '';
+    for (const w of words) {
+      const test = row ? `${row} ${w}` : w;
+      if (ctx.measureText(test).width > W - 260) {
+        ctx.fillText(row, 128, y);
+        y += 66;
+        row = w;
+      } else {
+        row = test;
+      }
+    }
+    if (row) {
+      ctx.fillText(row, 128, y);
+      y += 88;
+    }
+    if (y > H - 220) break;
+  }
+
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.45)';
+  ctx.font = '600 24px system-ui, sans-serif';
+  const brand = document.title.includes('TuneIN') ? 'TuneIN' : 'Hemu';
+  ctx.fillText(brand, 128, H - 155);
+
+  const a = document.createElement('a');
+  a.href = canvas.toDataURL('image/png');
+  a.download = `${np.title.replace(/[^a-z0-9_-]+/gi, '_').slice(0, 30)}-lyrics.png`;
+  a.click();
+  showToast('Lyric card saved', 'success');
+}
+
 /** The provider picker: which provider these lyrics are from, and the others' answers for this track. */
 function ProviderPicker({
   current,
   full,
   offsetMs,
   onOffsetChange,
+  fontScale,
+  onFontScaleChange,
+  onShare,
 }: {
   current: LyricsSourceId | null;
   full: boolean;
   offsetMs: number;
   onOffsetChange: (next: number) => void;
+  fontScale: number;
+  onFontScaleChange: (next: number) => void;
+  onShare?: () => void;
 }) {
   const videoId = usePlayer((s) => s.nowPlaying?.videoId ?? '');
   const states = useLyricsUi((s) => s.states[videoId]) ?? NO_STATES;
@@ -400,6 +541,22 @@ function ProviderPicker({
         <button
           type="button"
           className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-secondary hover:bg-quinary"
+          title="Smaller lyrics"
+          onClick={() => onFontScaleChange(Math.max(0.7, Math.round((fontScale - 0.1) * 10) / 10))}
+        >
+          A-
+        </button>
+        <button
+          type="button"
+          className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-secondary hover:bg-quinary"
+          title="Larger lyrics"
+          onClick={() => onFontScaleChange(Math.min(1.5, Math.round((fontScale + 0.1) * 10) / 10))}
+        >
+          A+
+        </button>
+        <button
+          type="button"
+          className="rounded-[6px] px-1.5 py-0.5 text-[11px] text-secondary hover:bg-quinary"
           title="Delay lyrics (-0.5s)"
           onClick={() => onOffsetChange(offsetMs - 500)}
         >
@@ -423,6 +580,17 @@ function ProviderPicker({
         >
           +0.5s
         </button>
+        {onShare && (
+          <button
+            type="button"
+            className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
+            aria-label="Share lyric card"
+            title="Export lyric card image"
+            onClick={onShare}
+          >
+            <Share2 size={14} />
+          </button>
+        )}
         <button
           className="grid size-7 place-items-center rounded-[8px] text-secondary hover:bg-quinary"
           aria-label="Lyric settings"
@@ -546,6 +714,13 @@ export function LyricsPanel({ variant = 'panel', active = true }: { variant?: 'p
   const canvas = useCanvas();
   const fontReady = useLyricFont();
   const [offsetMs, setOffsetMs] = useState(0);
+  const [fontScale, setFontScale] = useState(readLyricScale);
+  const updateFontScale = (next: number) => {
+    setFontScale(next);
+    try {
+      localStorage.setItem(LYRIC_SCALE_KEY, String(next));
+    } catch {}
+  };
   useEffect(() => {
     setOffsetMs(0);
   }, [videoId]);
@@ -557,9 +732,20 @@ export function LyricsPanel({ variant = 'panel', active = true }: { variant?: 'p
   const emptyTitle = full ? 'type-title-1-emphasized text-primary' : 'type-[600_12px/16px]';
 
   return (
-    <div className={full ? `${panel} ${fullSizes}` : panel}>
+    <div
+      className={full ? `${panel} ${fullSizes}` : panel}
+      style={fontScale !== 1 ? { ['--bitchord-lyric-size' as any]: `${Math.round(34 * fontScale)}px`, fontSize: `${Math.round(100 * fontScale)}%` } : undefined}
+    >
       {canvas && variant === 'panel' && <CanvasBackdrop url={canvas} />}
-      <ProviderPicker current={result?.source ?? null} full={full} offsetMs={offsetMs} onOffsetChange={setOffsetMs} />
+      <ProviderPicker
+        current={result?.source ?? null}
+        full={full}
+        offsetMs={offsetMs}
+        onOffsetChange={setOffsetMs}
+        fontScale={fontScale}
+        onFontScaleChange={updateFontScale}
+        onShare={result?.ttml ? () => void exportLyricCard(result.ttml) : undefined}
+      />
       {/* Only worth raising when nothing was found: then the hosts behind the extension might have it. */}
       {ungranted.length > 0 && !result && !lyrics.isFetching && <PermissionNotice origins={ungranted} />}
       {!hasTrack ? (

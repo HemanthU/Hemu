@@ -671,6 +671,75 @@ export default function SettingsPage() {
           </div>
         </section>
 
+        <h2 className={settingsUi.sectionHeader}>Backup &amp; Restore</h2>
+        <section className={settingsUi.group}>
+          <div className={settingsUi.controlRow}>
+            <div>
+              <div className="text-primary">Export App Backup</div>
+              <div className="text-xs text-secondary">Save playlists, listening stats, theme, wallpaper, and settings as JSON.</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const data: Record<string, string> = {};
+                for (let i = 0; i < localStorage.length; i++) {
+                  const k = localStorage.key(i);
+                  if (k && (k.startsWith('hemu:') || k.startsWith('bitchord:'))) {
+                    const v = localStorage.getItem(k);
+                    if (v !== null) data[k] = v;
+                  }
+                }
+                const blob = new Blob([JSON.stringify({ version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], {
+                  type: 'application/json',
+                });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `backup-${new Date().toISOString().slice(0, 10)}.json`;
+                a.click();
+                URL.revokeObjectURL(url);
+                showToast('Backup exported', 'success');
+              }}
+              className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-white/10"
+            >
+              Export JSON
+            </button>
+          </div>
+          <label className={`${settingsUi.controlRow} cursor-pointer`}>
+            <div>
+              <div className="text-primary">Import App Backup</div>
+              <div className="text-xs text-secondary">Restore from a previously exported JSON backup file.</div>
+            </div>
+            <span className="rounded-lg border border-white/15 bg-white/5 px-3 py-1.5 text-xs font-semibold text-primary hover:bg-white/10">
+              Choose File
+            </span>
+            <input
+              type="file"
+              accept="application/json,.json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                void file.text().then((txt) => {
+                  try {
+                    const parsed = JSON.parse(txt) as { data?: Record<string, string> };
+                    if (!parsed.data || typeof parsed.data !== 'object') throw new Error('Invalid backup');
+                    for (const [k, v] of Object.entries(parsed.data)) {
+                      if ((k.startsWith('hemu:') || k.startsWith('bitchord:')) && typeof v === 'string') {
+                        localStorage.setItem(k, v);
+                      }
+                    }
+                    showToast('Backup restored — reload to apply all settings', 'success', 4000);
+                  } catch {
+                    showToast('Invalid backup file', 'error');
+                  }
+                });
+                e.target.value = '';
+              }}
+            />
+          </label>
+        </section>
+
         <h2 className={settingsUi.sectionHeader}>Shortcuts &amp; Help</h2>
         <section className={settingsUi.group}>
           <button

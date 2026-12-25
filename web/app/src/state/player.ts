@@ -92,6 +92,10 @@ interface PlayerState extends Settings {
   sleepTimerMode: SleepTimerMode;
   sleepTimerEnd: number | null;
   setSleepTimer: (mode: SleepTimerMode) => void;
+  abLoop: { a: number | null; b: number | null };
+  setLoopA: (sec?: number) => void;
+  setLoopB: (sec?: number) => void;
+  clearAbLoop: () => void;
 
   /** Plays [tracks] as the context (an album, a playlist), from [startIndex]. */
   playTracks: (tracks: Track[], startIndex: number, source: QueueSource) => void;
@@ -539,6 +543,28 @@ export const usePlayer = create<PlayerState>()((set, get) => ({
   mixing: false,
   sleepTimerMode: 'off',
   sleepTimerEnd: null,
+  abLoop: { a: null, b: null },
+
+  setLoopA(sec) {
+    const t = sec ?? getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
+    set((s) => ({
+      abLoop: {
+        a: Math.max(0, t),
+        b: s.abLoop.b !== null && s.abLoop.b > t ? s.abLoop.b : null,
+      },
+    }));
+  },
+  setLoopB(sec) {
+    const t = sec ?? getPlayhead()?.sec ?? getAudio()?.currentTime ?? 0;
+    set((s) => {
+      const a = s.abLoop.a ?? 0;
+      if (t <= a + 0.5) return s;
+      return { abLoop: { a, b: t } };
+    });
+  },
+  clearAbLoop() {
+    set({ abLoop: { a: null, b: null } });
+  },
 
   setSleepTimer(mode) {
     if (sleepTimerHandle) {
@@ -886,7 +912,7 @@ async function startAt(at: number, { startSec = 0, auto = false, autoplay = true
     return;
   }
 
-  usePlayer.setState({ index: at, nowPlaying: hintOf(entry.track), status: 'loading', error: null });
+  usePlayer.setState({ index: at, nowPlaying: hintOf(entry.track), status: 'loading', error: null, abLoop: { a: null, b: null } });
   preloadTrackArtwork(entry.track.thumbnail);
   updateMediaSession(usePlayer.getState().nowPlaying);
   if (!auto) clearExclusions(entry.track.videoId);
@@ -1406,6 +1432,11 @@ function bindElement(deck: Deck, n: number) {
       handleTrackEnd();
       return;
     }
+    const ab = usePlayer.getState().abLoop;
+    if (ab.a !== null && ab.b !== null && ab.b > ab.a && element.currentTime >= ab.b) {
+      element.currentTime = ab.a;
+      return;
+    }
     maybeCrossfade();
     ensureAutoplay();
     const now = Date.now();
@@ -1431,6 +1462,21 @@ function bindElement(deck: Deck, n: number) {
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('offline', () => showToast('No connection', 'error'));
   window.addEventListener('online', () => showToast('Back online', 'success'));
+  window.addEventListener('beforeunload', () => {
+    const s = usePlayer.getState();
+    const audio = getAudio();
+    saveQueueSession(s.queue, s.index, s.nowPlaying, audio?.currentTime ?? 0);
+  });
+  if (typeof document !== 'undefined') {
+    const baseTitle = document.title || 'Hemu';
+    usePlayer.subscribe((s, prev) => {
+      if (s.nowPlaying === prev.nowPlaying && s.status === prev.status) return;
+      const active = (s.status === 'playing' || s.status === 'buffering') && s.nowPlaying?.title;
+      document.title = active
+        ? `▶ ${s.nowPlaying!.title}${s.nowPlaying!.artist ? ` — ${s.nowPlaying!.artist}` : ''} · ${baseTitle}`
+        : baseTitle;
+    });
+  }
   let warmed = false;
   const tryWarm = () => {
     if (warmed || !extensionReady()) return;
