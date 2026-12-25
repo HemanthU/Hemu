@@ -1,6 +1,6 @@
 import { party, useParty } from '@/party/listenTogether';
-import { Infinity as InfinityIcon, MoreHorizontal, X } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { Infinity as InfinityIcon, MoreHorizontal, Search, X } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { Menu, MenuHeader, MenuItem, MenuSeparator } from '@/components/Menu';
 import { Artwork } from '@/components/music/Artwork';
 import { formatDuration } from '@/components/music/links';
@@ -117,14 +117,26 @@ export function UpNext() {
   const { clearUpNext, setAutoplay, setCrossfade, setAutomix, move } = usePlayer.getState();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const [dragFrom, setDragFrom] = useState<number | null>(null);
+  const [filterQuery, setFilterQuery] = useState('');
   const close = useCallback(() => setAnchor(null), []);
 
   const tiers = queue.map((e) => e.tier);
   const autoplayAt = autoplaySectionStart(tiers, index);
   const canClear = upcomingUserQueueIndices(tiers, index).length > 0;
   const upcoming = queue.map((entry, at) => ({ entry, at })).filter(({ at }) => at > index);
-  const beforeAutoplay = upcoming.filter(({ at }) => at < autoplayAt);
-  const afterAutoplay = upcoming.filter(({ at }) => at >= autoplayAt);
+  const needle = filterQuery.trim().toLowerCase();
+  const filteredUpcoming = useMemo(() => {
+    if (!needle) return upcoming;
+    return upcoming.filter(({ entry }) => {
+      const t = entry.track;
+      return (
+        t.title.toLowerCase().includes(needle) ||
+        t.artists.some((a) => a.name.toLowerCase().includes(needle))
+      );
+    });
+  }, [upcoming, needle]);
+  const beforeAutoplay = filteredUpcoming.filter(({ at }) => at < autoplayAt);
+  const afterAutoplay = filteredUpcoming.filter(({ at }) => at >= autoplayAt);
   const playingFrom = queue[index]?.source?.title;
 
   const rows = (items: typeof upcoming) =>
@@ -178,6 +190,22 @@ export function UpNext() {
         )}
       </div>
       {playingFrom && <p className="truncate px-5 pb-2 type-callout text-secondary">Playing from {playingFrom}</p>}
+
+      {upcoming.length >= 4 && (
+        <div className="px-5 pb-2">
+          <div className="relative flex items-center">
+            <Search size={13} className="pointer-events-none absolute left-2.5 text-tertiary" />
+            <input
+              type="search"
+              value={filterQuery}
+              onChange={(e) => setFilterQuery(e.target.value)}
+              placeholder="Filter queue..."
+              aria-label="Filter queue"
+              className="w-full rounded-lg border border-white/10 bg-white/5 py-1 pr-2.5 pl-7 text-xs text-primary outline-none placeholder:text-tertiary focus:border-key"
+            />
+          </div>
+        </div>
+      )}
 
       {upcoming.length === 0 ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 pb-20 text-center type-callout text-secondary">

@@ -1,4 +1,4 @@
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, Moon } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { LogoMark } from '@/components/icons/LogoMark';
@@ -10,6 +10,7 @@ import { artistCredits, creditSegments } from '@/lib/artistCredits';
 import { isArtworkCached, markArtworkCached, sizedArtwork } from '@/lib/artwork';
 import type { Track } from '@/data/music/types';
 import { getAudio, getPlayhead, usePlayer, type NowPlaying } from '@/state/player';
+import { showToast } from '@/state/toast';
 import { useUi } from '@/state/ui';
 import { useHasVideo } from '@/state/video';
 import { albumPageFor, artistPageFor } from './nowPlayingLinks';
@@ -127,6 +128,39 @@ function SpeedBadge() {
       title={`Playback speed: ${playbackRate}x (click to change or press [ / ] )`}
     >
       {playbackRate}x
+    </button>
+  );
+}
+
+function SleepTimerBadge() {
+  const mode = usePlayer((s) => s.sleepTimerMode);
+  const end = usePlayer((s) => s.sleepTimerEnd);
+  const setSleepTimer = usePlayer((s) => s.setSleepTimer);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (mode === 'off' || !end) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [mode, end]);
+
+  if (mode === 'off') return null;
+  const label = mode === 'end-of-track' ? 'End' : end ? clock(Math.max(0, (end - now) / 1000)) : mode;
+
+  return (
+    <button
+      type="button"
+      onClick={(e) => {
+        e.stopPropagation();
+        setSleepTimer('off');
+        showToast('Sleep timer cancelled', 'info');
+      }}
+      title="Active sleep timer (click to cancel)"
+      className="inline-flex flex-none items-center gap-0.5 rounded-[3px] bg-white/12 px-1 py-0.5 type-[600_9px/10px] tracking-wider text-key tabular-nums select-none hover:bg-white/20"
+    >
+      <Moon size={9} />
+      <span>{label}</span>
     </button>
   );
 }
@@ -268,6 +302,7 @@ export function Lcd() {
             {track?.explicit && <ExplicitBadge size={11} />}
             <QualityBadge nowPlaying={nowPlaying} />
             <SpeedBadge />
+            <SleepTimerBadge />
             <LcdTime />
           </div>
         ) : (

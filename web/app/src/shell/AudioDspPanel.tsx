@@ -88,6 +88,29 @@ export function AudioDspPanel() {
         </div>
       </div>
 
+      <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick EQ presets">
+        {['Flat', 'Bass Boost', 'Vocal Clarity', 'Late Night', 'Electronic', 'Pop', 'Rock', 'Warm'].map((name) => {
+          const gains = EQ_PRESETS[name];
+          if (!gains) return null;
+          const active = !dsp.autoEq && dsp.eqPreset === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-pressed={active}
+              onClick={() => setDsp({ eqEnabled: true, eqPreset: name, eqGains: [...gains], autoEq: null })}
+              className={`rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
+                active
+                  ? 'bg-key text-white shadow-sm'
+                  : 'border border-white/12 bg-white/5 text-secondary hover:bg-white/10 hover:text-primary'
+              }`}
+            >
+              {name}
+            </button>
+          );
+        })}
+      </div>
+
       {dsp.autoEq ? (
         <div className="flex items-center justify-between rounded-xl border border-key/30 bg-key/10 px-3 py-2 text-xs">
           <span className="text-primary">

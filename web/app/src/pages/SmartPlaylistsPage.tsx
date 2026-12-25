@@ -34,6 +34,23 @@ export default function SmartPlaylistsPage() {
       .filter((t) => isTrackAllowed(t, filter));
   }, [selected, stats, filter]);
 
+  const listeningStats = useMemo(() => {
+    const entries = Object.values(stats);
+    let totalPlays = 0;
+    let totalSec = 0;
+    const artistCounts = new Map<string, number>();
+    for (const e of entries) {
+      totalPlays += e.playCount;
+      totalSec += (e.track.durationSec ?? 0) * e.playCount;
+      for (const a of e.track.artists) {
+        if (a.name) artistCounts.set(a.name, (artistCounts.get(a.name) ?? 0) + e.playCount);
+      }
+    }
+    const topArtists = [...artistCounts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 5);
+    const topTracks = [...entries].sort((a, b) => b.playCount - a.playCount).slice(0, 5);
+    return { totalPlays, uniqueTracks: entries.length, totalMins: Math.round(totalSec / 60), topArtists, topTracks };
+  }, [stats]);
+
   const handleExport = () => {
     const snap = exportSnapshot();
     const blob = new Blob([JSON.stringify(snap, null, 2)], { type: 'application/json' });
@@ -104,6 +121,46 @@ export default function SmartPlaylistsPage() {
       </div>
 
       {statusMsg && <div className="rounded-xl border border-white/10 bg-white/5 px-4 py-2 text-xs text-primary">{statusMsg}</div>}
+
+      {listeningStats.totalPlays > 0 && (
+        <section aria-label="Listening Stats" className="grid grid-cols-3 gap-3 max-md:grid-cols-1">
+          <div className="flex flex-col justify-between rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-secondary">Listening Overview</span>
+            <div className="mt-2 flex items-baseline gap-4">
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-primary">{listeningStats.totalPlays}</div>
+                <div className="text-[11px] text-secondary">Plays</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-primary">{listeningStats.uniqueTracks}</div>
+                <div className="text-[11px] text-secondary">Tracks</div>
+              </div>
+              <div>
+                <div className="text-2xl font-bold tabular-nums text-primary">{listeningStats.totalMins}m</div>
+                <div className="text-[11px] text-secondary">Listened</div>
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-secondary">Top Artists</span>
+            {listeningStats.topArtists.map(([artist, count]) => (
+              <div key={artist} className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-medium text-primary">{artist}</span>
+                <span className="tabular-nums text-secondary">{count}</span>
+              </div>
+            ))}
+          </div>
+          <div className="flex flex-col gap-1.5 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-secondary">Top Tracks</span>
+            {listeningStats.topTracks.map((e) => (
+              <div key={e.track.videoId} className="flex items-center justify-between gap-2 text-xs">
+                <span className="truncate font-medium text-primary">{e.track.title}</span>
+                <span className="tabular-nums text-secondary">{e.playCount}</span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {creating && (
         <div className="flex flex-col gap-3 rounded-2xl border border-white/15 bg-white/5 p-4">
